@@ -47,7 +47,8 @@ void main() {
     await tester.ensureVisible(find.text('LOGIN'));
     await tester.tap(find.text('LOGIN'));
     await tester.pumpAndSettle();
-    expect(find.text('Preenche o email e a palavra-passe.'), findsOneWidget);
+    expect(find.text('Introduz o teu email.'), findsOneWidget);
+    expect(find.text('Introduz a tua palavra-passe.'), findsOneWidget);
     expect(requests, 0);
   });
 
@@ -138,7 +139,11 @@ void main() {
     await tester.tap(submit);
     await tester.pumpAndSettle();
 
-    expect(find.text('Preenche todos os campos.'), findsOneWidget);
+    expect(find.text('Introduz o teu nome.'), findsOneWidget);
+    expect(find.text('Introduz o teu nome de utilizador.'), findsOneWidget);
+    expect(find.text('Introduz o teu email.'), findsOneWidget);
+    expect(find.text('Introduz a tua palavra-passe.'), findsOneWidget);
+    expect(find.text('Confirma a tua palavra-passe.'), findsOneWidget);
     expect(requests, 0);
   });
 
@@ -152,7 +157,7 @@ void main() {
         'Name': 'Tomás',
         'Username': 'tomas',
         'Email': 'tomas@exemplo.com',
-        'Password': ' palavra-passe ',
+        'Password': 'palavra-passe',
       });
       return response.future;
     });
@@ -163,7 +168,7 @@ void main() {
     await tester.enterText(find.byType(TextField).at(1), ' tomas ');
     await tester.enterText(find.byType(TextField).at(2), ' TOMAS@exemplo.com ');
     await tester.enterText(find.byType(TextField).at(3), ' palavra-passe ');
-    await tester.enterText(find.byType(TextField).at(4), ' palavra-passe ');
+    await tester.enterText(find.byType(TextField).at(4), 'palavra-passe');
     final submit = find.widgetWithText(ElevatedButton, 'Criar conta');
     await tester.ensureVisible(submit);
     await tester.tap(submit);

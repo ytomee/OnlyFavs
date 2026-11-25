@@ -8,6 +8,7 @@ class FeedScreen extends StatelessWidget {
   final String email;
   final bool isLoading;
   final VoidCallback onLogout;
+  final VoidCallback? onOpenSharedProfile;
 
   const FeedScreen({
     super.key,
@@ -15,6 +16,7 @@ class FeedScreen extends StatelessWidget {
     required this.email,
     required this.isLoading,
     required this.onLogout,
+    required this.onOpenSharedProfile,
   });
 
   @override
@@ -49,6 +51,11 @@ class FeedScreen extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 32),
+              TextButton(
+                onPressed: onOpenSharedProfile,
+                child: const Text('Abrir perfil partilhado'),
+              ),
+              const SizedBox(height: 8),
               PrimaryButton(
                 text: isLoading ? 'A aguardar...' : 'Sair da conta',
                 onPressed: isLoading ? null : onLogout,

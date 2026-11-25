@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 class AppNavBar extends StatelessWidget {
+  static const searchIndex = 1;
+  static const profileIndex = 3;
+
   final int currentIndex;
   final ValueChanged<int>? onTap;
 
@@ -31,11 +34,8 @@ class AppNavBar extends StatelessWidget {
             icon: Icon(Icons.home_outlined),
             label: 'Feed',
           ),
+          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Procurar'),
           BottomNavigationBarItem(icon: Icon(Icons.add), label: 'Publicar'),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.credit_card_outlined),
-            label: 'Acessos',
-          ),
           BottomNavigationBarItem(
             icon: Icon(Icons.person_outline),
             label: 'Perfil',

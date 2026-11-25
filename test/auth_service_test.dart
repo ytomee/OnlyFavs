@@ -181,17 +181,19 @@ void main() {
     expect(auth.user, isNull);
   });
 
-  test('valida os campos sem alterar a password', () {
-    final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
+  test('o formulário envia a palavra-passe sem espaços nas pontas', () async {
+    final auth = testAuth((request) async {
+      expect(jsonDecode(request.body), {
+        'Email': 'tomas@exemplo.com',
+        'Password': 'palavra-passe',
+      });
+      return jsonResponse({'User': testUser});
+    });
     final controller = LoginController(authService: auth);
     addTearDown(auth.dispose);
     addTearDown(controller.dispose);
-    expect(controller.validate(), isNotNull);
-    controller.email.text = 'email-invalido';
-    controller.password.text = ' palavra-passe ';
-    expect(controller.validate(), 'Introduz um email válido.');
     controller.email.text = ' TOMAS@exemplo.com ';
-    expect(controller.validate(), isNull);
-    expect(controller.password.text, ' palavra-passe ');
+    controller.password.text = ' palavra-passe ';
+    expect((await controller.login())['success'], isTrue);
   });
 }

@@ -49,7 +49,6 @@ class _OnlyFavsAppState extends State<OnlyFavsApp> {
       debugShowCheckedModeBanner: false,
       title: 'OnlyFavs',
       theme: AppTheme.lightTheme,
-      // Para nos limites do scroll sem esticar o conteúdo.
       scrollBehavior: const MaterialScrollBehavior().copyWith(
         overscroll: false,
         physics: const ClampingScrollPhysics(),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -15,7 +16,10 @@ void main() {
       expect(request.url.path, '/OnlyFavs/rest/Profile/Get');
       expect(request.url.queryParameters, {'Id': '7'});
       expect(request.body, isEmpty);
-      return jsonResponse({'ProfileInfo': testProfile, 'Message': ''});
+      return jsonResponse({
+        'ProfileInfo': {...testProfile, 'Avatar': 'AQID', 'Banner': 'BAUG'},
+        'APIResponse': {'Success': true},
+      });
     });
     addTearDown(service.dispose);
     final result = await service.getProfile(7);
@@ -29,6 +33,8 @@ void main() {
     expect(profile.publicationCount, 32);
     expect(profile.photoCount, 18);
     expect(profile.videoCount, 9);
+    expect(profile.avatar, [1, 2, 3]);
+    expect(profile.banner, [4, 5, 6]);
   });
 
   test('PUT envia os dois IDs e os dados editáveis no body', () async {
@@ -44,14 +50,7 @@ void main() {
         'Username': 'maria.ines',
         'Biography': '',
       });
-      return jsonResponse({
-        'ProfileInfo': {
-          ...testProfile,
-          'Name': 'Maria Inês (servidor)',
-          'Username': 'maria.ines',
-          'Biography': '',
-        },
-      });
+      return jsonResponse({'Success': true, 'Message': ''});
     });
     addTearDown(service.dispose);
     final result = await service.updateProfile(
@@ -62,9 +61,94 @@ void main() {
       biography: '  ',
     );
     expect(result['success'], isTrue);
-    expect((result['profile'] as UserProfile).name, 'Maria Inês (servidor)');
-    expect((result['profile'] as UserProfile).biography, isEmpty);
   });
+
+  for (final field in ['Avatar', 'Banner']) {
+    test('PUT inclui $field e omite a imagem que não mudou', () async {
+      final service = testProfileService((request) async {
+        expect(request.method, 'PUT');
+        expect(request.url.path, '/OnlyFavs/rest/Profile/Update');
+        expect(jsonDecode(request.body), {
+          'SessionUserId': 7,
+          'Id': 7,
+          'Name': 'Maria Pinto',
+          'Username': 'maria',
+          'Biography': '',
+          field: 'AQID',
+        });
+        return jsonResponse({'Success': true});
+      });
+      addTearDown(service.dispose);
+      final image = Uint8List.fromList([1, 2, 3]);
+      final result = await service.updateProfile(
+        sessionUserId: 7,
+        userId: 7,
+        name: 'Maria Pinto',
+        username: 'maria',
+        biography: '',
+        avatar: field == 'Avatar' ? image : null,
+        banner: field == 'Banner' ? image : null,
+      );
+      expect(result['success'], isTrue);
+    });
+  }
+
+  for (final response in [
+    {'Success': true},
+    {'Success': true, 'Message': null},
+    {'Success': true, 'Message': 'Perfil atualizado.'},
+  ]) {
+    test('PUT usa Success mesmo sem uma Message: $response', () async {
+      final service = testProfileService((_) async => jsonResponse(response));
+      addTearDown(service.dispose);
+      final result = await service.updateProfile(
+        sessionUserId: 7,
+        userId: 7,
+        name: 'Maria',
+        username: 'maria',
+        biography: '',
+      );
+      expect(result['success'], isTrue);
+    });
+  }
+
+  test('PUT apresenta Message quando Success é false com HTTP 200', () async {
+    final service = testProfileService(
+      (_) async => jsonResponse({
+        'Success': false,
+        'Message': 'Não foi possível guardar a biografia.',
+      }),
+    );
+    addTearDown(service.dispose);
+    final result = await service.updateProfile(
+      sessionUserId: 7,
+      userId: 7,
+      name: 'Maria',
+      username: 'maria',
+      biography: '',
+    );
+    expect(result['success'], isFalse);
+    expect(result['message'], 'Não foi possível guardar a biografia.');
+  });
+
+  test(
+    'PUT sem confirmação de Success não é tratado como uma gravação',
+    () async {
+      final service = testProfileService(
+        (_) async => jsonResponse({'Message': ''}),
+      );
+      addTearDown(service.dispose);
+      final result = await service.updateProfile(
+        sessionUserId: 7,
+        userId: 7,
+        name: 'Maria',
+        username: 'maria',
+        biography: '',
+      );
+      expect(result['success'], isFalse);
+      expect(result['message'], 'Não foi possível guardar as alterações.');
+    },
+  );
 
   test('aceita a resposta do GET sem biografia e visibilidade', () async {
     final service = testProfileService((request) async {
@@ -103,6 +187,7 @@ void main() {
             'Username': 'utilizador',
             'Biography': null,
             'IsPublic': null,
+            'Avatar': null,
           },
         }),
       );
@@ -115,6 +200,8 @@ void main() {
       expect(profile.publicationCount, 0);
       expect(profile.photoCount, 0);
       expect(profile.videoCount, 0);
+      expect(profile.avatar, isNull);
+      expect(profile.banner, isNull);
     },
   );
 

@@ -1,10 +1,17 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/user_profile.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_nav_bar.dart';
 import '../widgets/primary_button.dart';
+import '../widgets/profile_avatar.dart';
+
+enum _ProfileImage { avatar, banner }
 
 class EditProfileScreen extends StatefulWidget {
   final int userId;
@@ -25,12 +32,17 @@ class EditProfileScreen extends StatefulWidget {
 }
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
+  static const _biographyMaxLength = 500;
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _username = TextEditingController();
   final _biography = TextEditingController();
+  final _imagePicker = ImagePicker();
+  final _selectedImages = <_ProfileImage, Uint8List>{};
+  UserProfile? _profile;
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _isPickingImage = false;
   String? _loadError;
 
   @override
@@ -58,6 +70,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       if (result['success'] == true) {
         // Os campos vêm sempre do GET, mesmo que a sessão tenha outros valores.
         final profile = result['profile'] as UserProfile;
+        _profile = profile;
         _name.text = profile.name;
         _username.text = profile.username.replaceFirst(RegExp(r'^@+'), '');
         _biography.text = profile.biography;
@@ -75,8 +88,51 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
+  Future<void> _pickImage(_ProfileImage image) async {
+    if (_isPickingImage || _isSaving) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _isPickingImage = true);
+    try {
+      final maxDimension = image == _ProfileImage.avatar ? 1024.0 : 1920.0;
+      final file = await _imagePicker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: maxDimension,
+        maxHeight: maxDimension,
+        imageQuality: 85,
+        requestFullMetadata: false,
+      );
+      if (!mounted || file == null) return;
+      final bytes = await file.readAsBytes();
+      final codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: 1,
+        targetHeight: 1,
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        frame.image.dispose();
+      } finally {
+        codec.dispose();
+      }
+      if (!mounted) return;
+      setState(() => _selectedImages[image] = bytes);
+    } catch (_) {
+      if (mounted) _showMessage('Não foi possível abrir esta imagem.');
+    } finally {
+      if (mounted) setState(() => _isPickingImage = false);
+    }
+  }
+
   Future<void> _save() async {
-    if (_isLoading || _isSaving || !_formKey.currentState!.validate()) return;
+    if (_isLoading || _isSaving || _isPickingImage) return;
+    final profile = _profile!;
+    final onlyImagesChanged =
+        _selectedImages.isNotEmpty &&
+        _name.text == profile.name &&
+        _username.text == profile.username.replaceFirst(RegExp(r'^@+'), '') &&
+        _biography.text == profile.biography;
+    if (!onlyImagesChanged && !_formKey.currentState!.validate()) return;
+
     FocusScope.of(context).unfocus();
     setState(() => _isSaving = true);
     final result = await widget.profileService.updateProfile(
@@ -85,20 +141,94 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       name: _name.text,
       username: _username.text,
       biography: _biography.text,
+      avatar: _selectedImages[_ProfileImage.avatar],
+      banner: _selectedImages[_ProfileImage.banner],
     );
     if (!mounted) return;
     setState(() => _isSaving = false);
     if (result['success'] == true) {
-      Navigator.pop(context, result['profile'] as UserProfile);
+      Navigator.pop(context, true);
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result['message'] as String)));
+      _showMessage(result['message'] as String);
     }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Widget _buildImageActions() {
+    final profile = _profile!;
+    final banner = _selectedImages[_ProfileImage.banner] ?? profile.banner;
+    final canPick = !_isSaving && !_isPickingImage;
+    final actionStyle = TextButton.styleFrom(
+      foregroundColor: AppTheme.primaryRed,
+      minimumSize: const Size(64, 48),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            ProfileAvatar(
+              image: _selectedImages[_ProfileImage.avatar] ?? profile.avatar,
+              size: 72,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextButton(
+                    onPressed: canPick
+                        ? () => _pickImage(_ProfileImage.avatar)
+                        : null,
+                    style: actionStyle.copyWith(
+                      alignment: Alignment.bottomLeft,
+                    ),
+                    child: const Text(
+                      'Alterar fotografia',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: canPick
+                        ? () => _pickImage(_ProfileImage.banner)
+                        : null,
+                    style: actionStyle.copyWith(alignment: Alignment.topLeft),
+                    child: const Text('Alterar banner'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (banner != null) ...[
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.memory(
+              banner,
+              height: 88,
+              fit: BoxFit.cover,
+              semanticLabel: 'Pré-visualização do banner',
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
+    return PopScope<bool>(
       canPop: !_isSaving,
       child: Scaffold(
         appBar: AppBar(
@@ -138,19 +268,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: ClipOval(
-                                      child: Image(
-                                        image: AssetImage(
-                                          'assets/images/user.jpg',
-                                        ),
-                                        width: 72,
-                                        height: 72,
-                                        fit: BoxFit.cover,
-                                      ),
-                                    ),
-                                  ),
+                                  _buildImageActions(),
                                   const SizedBox(height: 24),
                                   TextFormField(
                                     controller: _name,
@@ -179,7 +297,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     validator: (value) {
                                       final username = (value ?? '')
                                           .trim()
-                                          .replaceFirst(RegExp(r'^@+'), '');
+                                          .replaceFirst(RegExp(r'^@+'), '')
+                                          .trim();
                                       if (username.isEmpty) {
                                         return 'Introduz o teu username.';
                                       }
@@ -195,7 +314,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     enabled: !_isSaving,
                                     minLines: 3,
                                     maxLines: 5,
+                                    maxLength: _biographyMaxLength,
                                     keyboardType: TextInputType.multiline,
+                                    validator: (value) {
+                                      final biography = (value ?? '').trim();
+                                      if (biography.isEmpty) {
+                                        return 'Introduz a tua biografia.';
+                                      }
+                                      if (biography.characters.length >
+                                          _biographyMaxLength) {
+                                        return 'A biografia pode ter até 500 caracteres.';
+                                      }
+                                      return null;
+                                    },
                                     decoration: const InputDecoration(
                                       labelText: 'Biografia',
                                       alignLabelWithHint: true,
@@ -214,7 +345,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     text: _isSaving
                                         ? 'A guardar...'
                                         : 'Guardar alterações',
-                                    onPressed: _isSaving ? null : _save,
+                                    onPressed: _isSaving || _isPickingImage
+                                        ? null
+                                        : _save,
                                   ),
                                   const SizedBox(height: 16),
                                   FilledButton(
@@ -239,7 +372,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
         ),
         bottomNavigationBar: AppNavBar(
-          currentIndex: 3,
+          currentIndex: AppNavBar.profileIndex,
           onTap: _isSaving
               ? null
               : (index) {

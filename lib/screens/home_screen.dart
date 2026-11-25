@@ -4,10 +4,10 @@ import '../services/auth_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_nav_bar.dart';
-import 'access_screen.dart';
 import 'feed_screen.dart';
 import 'profile_screen.dart';
 import 'publish_screen.dart';
+import 'search_screen.dart';
 import 'welcome_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -27,15 +27,115 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = false;
   int _selectedIndex = 0;
+  bool _hasOpenedSearch = false;
   bool _hasOpenedProfile = false;
 
-  static const _titles = ['OnlyFavs', 'Publicar', 'Acessos', 'O meu perfil'];
+  static const _titles = ['OnlyFavs', 'Procurar', 'Publicar', 'O meu perfil'];
 
   void _selectTab(int index) {
+    if (_selectedIndex == AppNavBar.searchIndex && index != _selectedIndex) {
+      FocusScope.of(context).unfocus();
+    }
     setState(() {
       _selectedIndex = index;
-      if (index == 3) _hasOpenedProfile = true;
+      if (index == AppNavBar.searchIndex) _hasOpenedSearch = true;
+      if (index == AppNavBar.profileIndex) _hasOpenedProfile = true;
     });
+  }
+
+  Future<void> _openSharedProfile(int sessionUserId) async {
+    final formKey = GlobalKey<FormState>();
+    int? profileId;
+    final userId = await showDialog<int>(
+      context: context,
+      builder: (context) {
+        void openProfile() {
+          if (formKey.currentState!.validate()) {
+            Navigator.pop(context, profileId);
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Abrir perfil partilhado'),
+          scrollable: true,
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              autofocus: true,
+              keyboardType: TextInputType.url,
+              textInputAction: TextInputAction.go,
+              decoration: const InputDecoration(labelText: 'Ligação do perfil'),
+              onChanged: (link) =>
+                  profileId = ProfileService.sharedProfileId(link),
+              onFieldSubmitted: (_) => openProfile(),
+              validator: (_) => profileId == null
+                  ? 'Introduz uma ligação de perfil do OnlyFavs.'
+                  : null,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(onPressed: openProfile, child: const Text('Abrir')),
+          ],
+        );
+      },
+    );
+    if (!mounted || userId == null) return;
+    await _openProfile(userId, sessionUserId);
+  }
+
+  Future<void> _openProfile(
+    int userId,
+    int sessionUserId, {
+    int activeTab = AppNavBar.profileIndex,
+  }) async {
+    if (userId == sessionUserId) {
+      _selectTab(AppNavBar.profileIndex);
+      return;
+    }
+
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (routeContext) {
+          void selectTab(int index) {
+            Navigator.pop(routeContext);
+            _selectTab(index);
+          }
+
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text(
+                'Perfil do criador',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+              ),
+              leadingWidth: 48,
+              titleSpacing: 0,
+              backgroundColor: Colors.white,
+              foregroundColor: AppTheme.black,
+              scrolledUnderElevation: 0,
+            ),
+            body: SafeArea(
+              top: false,
+              bottom: false,
+              child: ProfileScreen(
+                userId: userId,
+                sessionUserId: sessionUserId,
+                profileService: widget.profileService,
+                onTabSelected: selectTab,
+              ),
+            ),
+            bottomNavigationBar: AppNavBar(
+              currentIndex: activeTab,
+              onTap: selectTab,
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _logout() async {
@@ -78,9 +178,24 @@ class _HomeScreenState extends State<HomeScreen> {
               email: user['Email'] as String,
               isLoading: _isLoading,
               onLogout: _logout,
+              onOpenSharedProfile: _isLoading
+                  ? null
+                  : () => _openSharedProfile(sessionUserId),
             ),
+            if (_hasOpenedSearch)
+              SearchScreen(
+                key: ValueKey(sessionUserId),
+                sessionUserId: sessionUserId,
+                profileService: widget.profileService,
+                onProfileSelected: (userId) => _openProfile(
+                  userId,
+                  sessionUserId,
+                  activeTab: AppNavBar.searchIndex,
+                ),
+              )
+            else
+              const SizedBox.shrink(),
             const PublishScreen(),
-            const AccessScreen(),
             if (_hasOpenedProfile)
               ProfileScreen(
                 userId: sessionUserId,

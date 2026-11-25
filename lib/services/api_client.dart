@@ -5,8 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiClient {
-  static const baseUrl =
-      'https://personal-ctmif2sq.outsystemscloud.com/OnlyFavs/rest';
+  static const siteUrl =
+      'https://personal-ctmif2sq.outsystemscloud.com/OnlyFavs';
+  static const baseUrl = '$siteUrl/rest';
 
   final http.Client _client;
 
