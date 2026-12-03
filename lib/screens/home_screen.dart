@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/post_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_nav_bar.dart';
@@ -13,11 +14,13 @@ import 'welcome_screen.dart';
 class HomeScreen extends StatefulWidget {
   final AuthService authService;
   final ProfileService profileService;
+  final PostService postService;
 
   const HomeScreen({
     super.key,
     required this.authService,
     required this.profileService,
+    required this.postService,
   });
 
   @override
@@ -27,19 +30,28 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = false;
   int _selectedIndex = 0;
+  int _tabBeforePublish = 0;
   bool _hasOpenedSearch = false;
-  bool _hasOpenedProfile = false;
+  int _profileRefreshCount = 0;
 
-  static const _titles = ['OnlyFavs', 'Procurar', 'Publicar', 'O meu perfil'];
+  static const _titles = [
+    'OnlyFavs',
+    'Procurar',
+    'Nova publicação',
+    'O meu perfil',
+  ];
 
   void _selectTab(int index) {
-    if (_selectedIndex == AppNavBar.searchIndex && index != _selectedIndex) {
+    if (index == _selectedIndex && index != AppNavBar.profileIndex) return;
+    if (_selectedIndex == AppNavBar.searchIndex ||
+        _selectedIndex == AppNavBar.publishIndex) {
       FocusScope.of(context).unfocus();
     }
     setState(() {
+      if (index == AppNavBar.publishIndex) _tabBeforePublish = _selectedIndex;
       _selectedIndex = index;
       if (index == AppNavBar.searchIndex) _hasOpenedSearch = true;
-      if (index == AppNavBar.profileIndex) _hasOpenedProfile = true;
+      if (index == AppNavBar.profileIndex) _profileRefreshCount++;
     });
   }
 
@@ -125,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 userId: userId,
                 sessionUserId: sessionUserId,
                 profileService: widget.profileService,
+                postService: widget.postService,
                 onTabSelected: selectTab,
               ),
             ),
@@ -158,9 +171,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final sessionUserId = widget.authService.sessionUserId;
     if (user == null || sessionUserId == null) return const WelcomeScreen();
 
-    return Scaffold(
+    final isPublishing = _selectedIndex == AppNavBar.publishIndex;
+    final scaffold = Scaffold(
       appBar: AppBar(
         title: Text(_titles[_selectedIndex]),
+        leading: isPublishing
+            ? BackButton(onPressed: () => _selectTab(_tabBeforePublish))
+            : null,
         automaticallyImplyLeading: false,
         backgroundColor: Colors.white,
         foregroundColor: AppTheme.black,
@@ -195,13 +212,20 @@ class _HomeScreenState extends State<HomeScreen> {
               )
             else
               const SizedBox.shrink(),
-            const PublishScreen(),
-            if (_hasOpenedProfile)
+            PublishScreen(
+              key: ValueKey(('publish', sessionUserId)),
+              sessionUserId: sessionUserId,
+              postService: widget.postService,
+              onPublished: () => _selectTab(AppNavBar.profileIndex),
+            ),
+            if (_profileRefreshCount > 0)
               ProfileScreen(
                 userId: sessionUserId,
                 sessionUserId: sessionUserId,
                 profileService: widget.profileService,
+                postService: widget.postService,
                 onTabSelected: _selectTab,
+                refreshCount: _profileRefreshCount,
               )
             else
               const SizedBox.shrink(),
@@ -213,6 +237,13 @@ class _HomeScreenState extends State<HomeScreen> {
         currentIndex: _selectedIndex,
         onTap: _selectTab,
       ),
+    );
+    return PopScope<Object?>(
+      canPop: !isPublishing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isPublishing) _selectTab(_tabBeforePublish);
+      },
+      child: scaffold,
     );
   }
 }

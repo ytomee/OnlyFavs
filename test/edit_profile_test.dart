@@ -178,7 +178,10 @@ void main() {
       final auth = await openProfile(tester, (request) async {
         if (request.method == 'GET') {
           loads++;
-          expect(request.url.queryParameters, {'Id': '7'});
+          expect(request.url.queryParameters, {
+            'Id': '7',
+            'SessionUserId': '7',
+          });
           if (saves > 0) {
             return jsonResponse({
               'ProfileInfo': {

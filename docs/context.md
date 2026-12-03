@@ -8,7 +8,7 @@ Implementa e testa o que estiver acessível no repositório. Se o módulo OutSys
 Contratos já existentes
 Base REST fornecida pelo proprietário: https://personal-ctmif2sq.outsystemscloud.com/OnlyFavs/rest. Os caminhos abaixo são relativos a essa base. Trata estas rotas e os nomes JSON como contratos de compatibilidade.
 Contrato	Entrada e resultado a preservar
-GET /Profile/Get?Id=7	Devolve {"ProfileInfo":{...},"Message":""}. Dentro de ProfileInfo usa Id, Name, Username, Biography, IsPublic, MonthlyPrice, DefaultPostPrice, PublicationCount, PhotoCount e VideoCount. Devolve ambos os preços guardados, mesmo num perfil público. Os três totais são calculados.
+GET /Profile/Get?Id=7&SessionUserId=42	Devolve ProfileInfo, PostOutput e APIResponse. ProfileInfo inclui Id, Name, Username, Biography, IsPublic, PublicationCount, PhotoCount, VideoCount, Avatar e Banner. Os três totais são calculados. Cada publicação de PostOutput inclui PostQuery, Attachments e Comments. Consulta docs/outsystems.md para o exemplo completo.
 PUT /Profile/Update	Recebe SessionUserId, Id, Name, Username e Biography. Preservar Trim, os três campos obrigatórios, username único e biografia com até 500 caracteres. Profile.Bio do diagrama pode alimentar ProfileInfo.Biography.
 PUT /Profile/UpdateAccess	No perfil público recebe {"SessionUserId":7,"Id":7,"IsPublic":true} e conserva os preços guardados. No protegido recebe também "MonthlyPrice":9.99 e "DefaultPostPrice":3.99. Validar ambos positivos e com até duas casas decimais e gravar preços e visibilidade juntos.
 Resultado de UpdateAccess	200 com {"Success":true,"Message":""}, 400 para preços inválidos, 403 para tentativa de alterar outra conta e 404 para perfil inexistente. Os IDs do body são apenas dados do contrato. A identidade vem da credencial autenticada no servidor.
@@ -58,7 +58,6 @@ Se a entidade física já usar Biography, conserva essa coluna. Usa uma única b
 Post — publicação e condições de venda
 Id                        PK
 UserId                    FK → User.Id, autor com Profile.Id igual a UserId
-Title                     Text (150)
 Description               Text (4000)
 AllowIndividualPurchase   Boolean
 IndividualPrice           Decimal (10,2) ?, positivo se vendido individualmente
@@ -75,13 +74,13 @@ MediaTypeId      FK → MediaType.Id
 Content          Binary Data, original
 MimeType         Text (100)
 PreviewContent   Binary Data ?, miniatura segura para conteúdo reservado
-Position         Integer, 1 a 5
+Position         Integer, 1 a 3 para novos posts
 CreatedOn        Date Time
 UpdatedOn        Date Time
 CreatedBy        FK → User.Id
 UpdatedBy        FK → User.Id
 IsActive         Boolean
-Até cinco anexos ativos por post. Garantir uma posição por anexo ativo e ordenar por Position. Se o motor não suportar um índice único filtrado por atividade, usar cinco posições únicas por post e reutilizar o registo da posição numa substituição. O cliente recebe a miniatura reservada ou um placeholder. O original só é enviado após validação do acesso.
+Até três anexos ativos por novo post. Garantir uma posição por anexo ativo e ordenar por Position. Se o motor não suportar um índice único filtrado por atividade, usar posições únicas por post e reutilizar o registo da posição numa substituição. O cliente recebe a miniatura reservada ou um placeholder. O original só é enviado após validação do acesso.
 MediaType — entidade estática
 Id          PK
 Label       Text
@@ -98,11 +97,10 @@ CreatedBy   FK → User.Id
 UpdatedBy   FK → User.Id
 IsActive    Boolean
 Índice único em (PostId, UserId). Colocar ou retirar um gosto define o estado desejado e cria, ativa ou desativa a mesma linha. Contar apenas linhas ativas.
-PostComment — comentários e respostas
+PostComment — comentários da publicação
 Id                PK
 PostId            FK → Post.Id
 UserId            FK → User.Id
-ParentCommentId   FK → PostComment.Id ?, vazio no comentário principal
 ClientKey         Text (36), UUID único
 Content           Text (2000)
 CreatedOn         Date Time
@@ -110,15 +108,15 @@ UpdatedOn         Date Time
 CreatedBy         FK → User.Id
 UpdatedBy         FK → User.Id
 IsActive          Boolean
-Validar que o pai pertence ao mesmo post e mantê-lo fixo nas edições. O ClientKey acompanha o comentário desde a criação no dispositivo até ao servidor. Reenviar a mesma criação devolve o resultado já gravado para o mesmo autor e post. O autor pode editar e remover o seu comentário. Ocultar o texto removido e preservar as respostas que continuam visíveis.
-CommentLike — gosto junto de «Responder» no mockup
+O ClientKey acompanha o comentário desde a criação no dispositivo até ao servidor. Reenviar a mesma criação devolve o resultado já gravado para o mesmo autor e post. O autor pode editar e remover o seu comentário.
+CommentLike — gostos nos comentários
 Id          PK
 CommentId   FK → PostComment.Id
 UserId      FK → User.Id
 IsActive    Boolean
 CreatedOn   Date Time
 UpdatedOn   Date Time
-Índice único em (CommentId, UserId). Aplica-se tanto a comentários como a respostas, que usam PostComment. Calcular o total a partir das linhas ativas.
+Índice único em (CommentId, UserId). Calcular o total a partir das linhas ativas.
 Block — bloqueio entre contas
 Id              PK
 UserId          FK → User.Id, quem bloqueou
@@ -154,7 +152,6 @@ OwnerUserId     ID remoto de User, dono desta cache
 ServerPostId    ID remoto de Post
 AuthorUserId    ID remoto de User
 AuthorName      Text
-Title           Text
 Description     Text ?, texto autorizado na última sincronização
 PublishedOn     Date Time
 AccessKind      Text, Owner / Public / Subscribed / Purchased
@@ -168,7 +165,6 @@ CachedComment — SQLite do telemóvel
 Id                      PK local
 CachedPostId            FK local → CachedPost.Id
 ServerCommentId         ID remoto de PostComment
-ParentServerCommentId   ID remoto de PostComment ?
 ClientKey               Text (36), chave estável do comentário remoto
 AuthorUserId            ID remoto de User
 AuthorName              Text
@@ -185,15 +181,14 @@ ClientKey          Text (36), UUID único da operação
 ActionKind         Text, SetPostLike / SetCommentLike / AddComment
 DesiredLike        Boolean ?, requerido para colocar ou retirar um gosto
 CommentText        Text ?, requerido para AddComment
-ParentCommentKey   Text (36) ?, preenchido ao responder
 TargetCommentKey   Text (36) ?, comentário alvo de SetCommentLike
 SyncStatus         Text, Pending / Failed
 CreatedOn          Date Time
-Ao adicionar comentário ou resposta, o próprio ClientKey identifica também o novo comentário. O pai/objeto alvo pode ser um comentário pendente criado nesta conta. Enviar o pai primeiro. Guardar o ID remoto do post na fila permite concluir a sincronização mesmo se a publicação já saiu do limite de cinco.
+Ao adicionar um comentário, o ClientKey também identifica o novo comentário. Se um gosto tiver como alvo um comentário pendente, envia a criação do comentário primeiro. Guardar o ID remoto do post na fila permite concluir a sincronização mesmo se a publicação já saiu do limite de cinco.
 Compra e acesso
 1. GetPostAccess(PostId) obtém a identidade na sessão autenticada. Para SharedProfile anónimo, a identidade é a de visitante. Post, autor ou perfil inativo, ou bloqueio ativo em qualquer sentido, devolve Unavailable. Depois testar autoria (Owner), perfil público (Public), subscrição válida do autor (Subscribed) e compra válida deste post (Purchased). Em qualquer outro caso devolver Locked.
 2. Um direito é válido com PaymentStatus = Approved e StartsAt ≤ agora < EndsAt. Usa o instante do servidor. Com dois direitos válidos, o fim efetivo do acesso pago é o mais distante. A expiração de um deles não interrompe o outro. Tornar um perfil público dá acesso imediato. Ao voltar a privado, reavaliar os direitos ativos.
-3. Na lista do feed avalia direitos por lote. Partilha a regra de decisão com detalhe, perfil, downloads de anexos e interações. Para Locked entrega apenas nome do autor, título, miniatura reservada ou placeholder e ofertas permitidas. Para Unavailable oculta o cartão. AllowIndividualPurchase controla vendas futuras. Uma compra já aprovada mantém a validade mesmo se o criador desativar essa opção ou alterar o preço.
+3. Na lista do feed avalia direitos por lote. Partilha a regra de decisão com detalhe, perfil, downloads de anexos e interações. Para Locked entrega apenas nome do autor, miniatura reservada ou placeholder e ofertas permitidas. Para Unavailable oculta o cartão. AllowIndividualPurchase controla vendas futuras. Uma compra já aprovada mantém a validade mesmo se o criador desativar essa opção ou alterar o preço.
 4. A compra começa no servidor. Obter o comprador pela sessão, verificar criador/conteúdo ativos, bloqueios, perfil protegido, oferta válida e comprador diferente do autor. Uma compra individual exige autorização de venda do post. Usar o preço atual do servidor e apresentar o montante confirmado ao utilizador. Se a oferta mudar antes da decisão, pedir nova confirmação quando o montante ou a disponibilidade mudar.
 5. Ao concluir o simulador, revalidar elegibilidade. Persistir estado e datas numa única transação. Approved define ProcessedOn, StartsAt e EndsAt. Declined define ProcessedOn e conserva as datas de acesso vazias. Somar um mês civil, ajustando para o último dia do mês de destino se necessário. A 31 de janeiro, por exemplo, o prazo termina no último dia de fevereiro à mesma hora UTC.
 6. Repetir a mesma referência para o mesmo comprador e alvo devolve o resultado existente. Um duplo toque, timeout ou decisão repetida não cria um segundo período. Serializar confirmações concorrentes do mesmo comprador/destino e verificar se já tem esse direito válido. Nova tentativa após recusa ou renovação manual após expirar usa referência nova. Pagamentos, renovação e abertura de novo acesso exigem ligação ao servidor.
@@ -202,13 +197,13 @@ Ecrãs e trabalho a completar
 Boas-vindas, Iniciar sessão e Criar conta já estão tratados. A repetição da arte de boas-vindas na prancha é uma referência visual. «Requisitos organizados» e «Elementos de interface» são documentação do mockup.
 Ecrã	Dados, interface e comportamento
 O teu feed	Carregar posts ativos por ordem cronológica inversa, com autor, avatar, pré-visualização, gostos e comentários. Separadores geral e Subscrições. O segundo mostra publicações de criadores com subscrição válida. Uma compra individual aparece em «Os meus acessos». Resolver cada cartão como aberto, reservado ou indisponível. Abrir publicação, criador e definições.
-Publicação	Para um post aberto, mostrar título, descrição, autor, galeria ordenada de fotos e vídeos, posição, gostos e comentários. O menu do autor permite editar e eliminar a sua publicação. Validar autoria no servidor.
-Comentários	Listar principais e respostas, ordenar de forma estável, mostrar nome, data e contagem. Permitir criar, responder, editar e remover os próprios e colocar/retirar o gosto de um comentário. Distinguir a resposta do autor do post quando aplicável. Ao escrever uma resposta mostrar o comentário de destino e permitir cancelar.
+Publicação	Para um post aberto, mostrar descrição, autor, galeria ordenada de fotos e vídeos, posição, gostos e comentários. O menu do autor permite editar e eliminar a sua publicação. Validar autoria no servidor.
+Comentários	Listar os comentários da publicação com nome, texto, data e contagem. Permitir criar, editar e remover os próprios e colocar ou retirar o gosto de um comentário.
 O meu perfil	Usar Profile.Get e consultar posts do utilizador. Mostrar avatar, capa, nome, username, bio, visibilidade e totais de publicações, fotografias e vídeos. Mostrar as ações Editar perfil, Partilhar e Configurar acesso e preços. Uma compra não altera estes totais.
 Perfil do criador	Mostrar a apresentação, os totais e a grelha. Num perfil protegido mostrar preço mensal e ação Subscrever, ou validade se já houver subscrição. Um post comprado individualmente aparece aberto, mesmo com o restante perfil reservado. Aplicar a relação de bloqueio; expor bloquear/desbloquear na ação de perfil existente quando aplicável.
-Conteúdo reservado	Mostrar apenas apresentação permitida, título e miniatura reservada. Oferecer «Comprar post» com IndividualPrice se o autor autorizou a venda em separado e «Subscrever perfil» com MonthlyPrice. Nos exclusivos de subscrição mostrar somente essa opção. Indicar um mês de validade e renovação manual.
+Conteúdo reservado	Mostrar apenas a apresentação permitida e a miniatura reservada. Oferecer «Comprar post» com IndividualPrice se o autor autorizou a venda em separado e «Subscrever perfil» com MonthlyPrice. Nos exclusivos de subscrição mostrar somente essa opção. Indicar um mês de validade e renovação manual.
 O teu conteúdo	Depois de aprovar ou abrir um acesso ativo, voltar a pedir o detalhe. Mostrar os originais, motivo de acesso, data de fim efetiva e dias restantes, comentários e ligação a «Os meus acessos». Ao expirar, voltar a avaliar possíveis outros direitos e escolher o estado correto.
-Nova publicação / editar publicação	Usar o mesmo formulário para criar ou editar as próprias publicações. Título, descrição, seleção de até cinco fotos/vídeos, remoção e ordenação dos anexos. Em perfil público ocultar venda. Em privado escolher «Apenas subscritores» ou «Subscrição + compra individual». Inicializar o preço do post novo com DefaultPostPrice. Ao editar carregar o IndividualPrice já guardado. Gravar publicação, anexos e posições de forma consistente e atualizar feed e contagens.
+Nova publicação / editar publicação	Usar o mesmo formulário para criar ou editar as próprias publicações. Descrição, seleção de até três fotos/vídeos, remoção e ordenação dos anexos. Em perfil público ocultar venda. Em privado escolher «Apenas subscritores» ou «Subscrição + compra individual». Inicializar o preço do post novo com DefaultPostPrice. Ao editar carregar o IndividualPrice já guardado. Gravar publicação, anexos e posições de forma consistente e atualizar feed e contagens.
 Editar perfil	Preencher pelo Profile.Get. Guardar Name, Username, Biography e as imagens selecionadas num pedido a Profile.Update, com Avatar e Banner opcionais. Preservar o texto e as imagens selecionadas se o pedido falhar. Atualizar avatar e cabeçalho após sucesso.
 Acesso e preços	Abre o formulário a partir de «Configurar acesso e preços» no próprio perfil. Usa Profile.UpdateAccess. Público oculta os preços. Protegido mostra os dois valores editáveis e exige ambos válidos. Aceitar vírgula na interface portuguesa e serializar números JSON. Mostrar erros do servidor por campo quando possível.
 Pagamento simulado — post	Mostrar post, preço confirmado e acesso individual por um mês. Apresentar campos demonstrativos de nome, número de teste, validade e CVC e ações de aprovar/recusar. Apenas dados de demonstração em memória no Flutter. Enviar ao backend apenas referência, alvo e decisão do simulador, nunca dados de cartão.
@@ -226,11 +221,11 @@ Estados transversais: carregamento inicial, listas vazias, erro com repetição,
 Operações para completar a API e o Flutter
 Os nomes abaixo são propostas para funcionalidades ainda em falta. Procura primeiro operações equivalentes no módulo e nos serviços do cliente. Liga os fluxos aos nomes já publicados quando coincidirem. Usa a política de paginação existente ou uma ordenação estável por data e Id. Métodos de escrita usam o utilizador autenticado e preservam o contrato de sessão atual.
 Área	Métodos propostos	Entrada e saída relevantes
-Feed e perfil	GET /Posts/Feed e GET /Posts/ByProfile	Modo geral/subscrições, ou ProfileId, e paginação. Resumo com PostId, autor, título, preview permitida, AccessKind, AccessEndsAt opcional, CanBuyPost, CanSubscribe, preços elegíveis, contagens e IsLikedByMe. Obter acesso em lote.
+Feed e perfil	GET /Posts/Feed e GET /Posts/ByProfile	Modo geral/subscrições, ou ProfileId, e paginação. Resumo com PostId, autor, preview permitida, AccessKind, AccessEndsAt opcional, CanBuyPost, CanSubscribe, preços elegíveis, contagens e IsLikedByMe. Obter acesso em lote.
 Detalhe e media	GET /Posts/Detail e GET /Posts/Media	Por PostId ou MediaId. Resolver o post pai antes de servir um anexo. Detalhe bloqueado devolve representação reservada; o pedido do original requer acesso. Distinguir preview e original nas respostas.
-Gravar publicação	POST /Posts/Create, PUT /Posts/Update, DELETE /Posts/Delete	Título, descrição, política de compra, preço quando aplicável e coleção ordenada de anexos. Validar máximo cinco no servidor. Carregar e validar anexos antes da publicação final; nenhuma publicação parcial visível se a gravação falhar.
+Gravar publicação	POST /Posts/Create, PUT /Posts/Update, DELETE /Posts/Delete	Descrição, política de compra, preço quando aplicável e coleção ordenada de anexos. Validar máximo três no servidor. Carregar e validar anexos antes da publicação final; nenhuma publicação parcial visível se a gravação falhar.
 Imagens de perfil	GET /Profile/Get, PUT /Profile/Update	Ler Avatar e Banner de ProfileInfo pelas permissões do perfil. Aceitar Avatar e Banner no mesmo pedido que os campos de texto e guardar numa só transação. Reutilizar o armazenamento de imagens existente e permitir edição apenas pelo titular.
-Interações	PUT /Posts/SetLike, GET /Comments/List, POST /Comments/Create, PUT /Comments/Update, DELETE /Comments/Delete, PUT /Comments/SetLike	Para gostos enviar o booleano desejado. Criar comentário com PostId, Content, ClientKey e pai opcional. Devolver ID e ClientKey canónicos, autoria, data, contagens e estado do gosto. Para atualização/remoção confirmar o autor.
+Interações	PUT /Posts/SetLike, GET /Comments/List, POST /Comments/Create, PUT /Comments/Update, DELETE /Comments/Delete, PUT /Comments/SetLike	Para gostos enviar o booleano desejado. Criar comentário com PostId, Content e ClientKey. Devolver ID e ClientKey canónicos, autoria, data, contagens e estado do gosto. Para atualização/remoção confirmar o autor.
 Bloqueios	PUT /Blocks/Set	Utilizador alvo e estado desejado. O autor da operação vem da sessão. Atualizar as vistas onde o alvo aparecia.
 Checkout	POST /Purchases/Start, POST /Purchases/Confirm, GET /Purchases/ByReference	Começar com referência estável e exatamente um destino. Reutilizar a referência em reenvios. Devolver o destino da compra (perfil/post), Amount, Reference e PaymentStatus. Confirmar com referência e decisão simulada. Na aprovação incluir StartsAt e EndsAt. Consulta por referência restrita ao comprador.
 Histórico	GET /Purchases/Mine	Separador e paginação. Obter comprador pela sessão. Devolver tipo de destino derivado das FKs, identificação do perfil/post, estado do pagamento, validade, preço histórico e elegibilidade para renovar ao preço atual.
@@ -239,8 +234,8 @@ Definições	Operação existente para editar conta, ou extensão de definiçõe
 
 Sincronização e integridade
 - Atualiza as cópias locais após uma leitura online bem-sucedida. Se o servidor indicar bloqueio, inatividade, eliminação ou perda de acesso, oculta e remove os dados privados e as cópias dos respetivos comentários. O modo offline só pode aplicar o último estado conhecido e o prazo já recebido do servidor.
-- Mantém a fila por conta e envia por ordem. Sincroniza só operações cujo OwnerUserId corresponda à sessão atual. As respostas esperam pelo comentário-pai e os gostos em comentários locais esperam pela criação destes. Reconcilia dados locais e contagens com a resposta canónica sem duplicar a interação na interface.
-- Se o acesso terminou, o comentário-pai deixou de aceitar respostas ou o alvo foi removido, marca a operação como falhada e mostra o motivo disponível. Falha transitória de rede mantém a operação pendente. O contador de pendentes resulta da fila.
+- Mantém a fila por conta e envia por ordem. Sincroniza só operações cujo OwnerUserId corresponda à sessão atual. Os gostos em comentários locais esperam pela criação destes. Reconcilia dados locais e contagens com a resposta canónica sem duplicar a interação na interface.
+- Se o acesso terminou ou o alvo foi removido, marca a operação como falhada e mostra o motivo disponível. Falha transitória de rede mantém a operação pendente. O contador de pendentes resulta da fila.
 - Faz migração incremental das entidades já existentes. Preserva IDs, anexos, autores, auditoria e atividade. Antes de aplicar índices únicos, concilia duplicados; antes de tornar obrigatórios campos novos, preenche comentários antigos com ClientKeys únicos e estabelece posições válidas para anexos existentes. Sinaliza dados que exigem decisão do proprietário.
 - O destino funcional de SubscriptionPlan e Subscription é Purchase, com dados de preço do perfil/post. Uma subscrição antiga só pode ser ligada ao perfil quando o criador é conhecido. Preservar datas originais e montante histórico quando comprovado. Não inferir um criador pelo preço/CreatedBy nem inventar que uma cobrança foi aprovada. Preservar linhas ambíguas para revisão. Adaptar os consumidores da antiga Post.VisibilityId antes de descontinuar a entidade Visibility. Preservar qualquer regra antiga incompatível até decidir como migrá-la. Não apagar nem publicar alterações destrutivas sem autorização.
 Critérios de aceitação
@@ -250,7 +245,7 @@ Critérios de aceitação
 4. Testar os instantes imediatamente antes e no fim de EndsAt, incluindo um mês curto e direitos sobrepostos. Se outro direito ainda for válido, o post permanece aberto.
 5. Alterar o preço do perfil ou do post e desativar a venda individual depois de uma compra. Validar o preço histórico, o prazo já comprado e o novo preço mostrado numa nova compra.
 6. Recusa, duplo toque, reenvio após timeout e duas confirmações simultâneas dão resultados coerentes. Nenhuma recusa desbloqueia conteúdo. Renovar depois de expirar preserva o histórico.
-7. Testar os cinco anexos, a rejeição do sexto, a ordem, o fallback de miniatura, os contadores e uma falha durante o envio. Um terceiro não consegue editar nem remover post/comentário alheio.
-8. Testar comentário principal, resposta, edição/remoção, gosto no post e gosto no comentário. Testar a fila offline com resposta a um comentário pendente, reenvio sem duplicados, expiração durante o modo offline e troca de conta.
+7. Testar os três anexos, a rejeição do quarto, a ordem, o fallback de miniatura, os contadores e uma falha durante o envio. Um terceiro não consegue editar nem remover post/comentário alheio.
+8. Testar comentários da publicação, edição/remoção, gosto no post e gosto no comentário. Testar a fila offline com um gosto num comentário pendente, reenvio sem duplicados, expiração durante o modo offline e troca de conta.
 9. Verificar os dois filtros do feed, Ativos/Histórico, recibos, renovação, definições e retorno ao conteúdo a partir de cada fluxo. Testar QR e ligação copiada com um perfil público, um protegido e um ID inválido.
 10. Executar a análise e os testes relevantes do projeto Flutter. Documentar quais os fluxos exercitados contra backend publicado, quais foram verificados localmente e o que requer Service Studio. Entregar as alterações e os passos de publicação estritamente necessários.

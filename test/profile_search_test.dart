@@ -42,7 +42,7 @@ void main() {
       expect(request.method, 'GET');
       expect(request.body, isEmpty);
       if (request.url.path.endsWith('/Get')) {
-        expect(request.url.queryParameters, {'Id': '42'});
+        expect(request.url.queryParameters, {'Id': '42', 'SessionUserId': '7'});
         return jsonResponse({
           'ProfileInfo': {...testProfile, ...leonor, 'IsPublic': false},
         });

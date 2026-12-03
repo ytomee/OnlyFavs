@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../models/profile_post.dart';
 import '../models/search_user.dart';
 import '../models/user_profile.dart';
 import 'api_client.dart';
@@ -34,10 +35,13 @@ class ProfileService {
     }
   }
 
-  Future<Map<String, dynamic>> getProfile(int userId) async {
+  Future<Map<String, dynamic>> getProfile({
+    required int userId,
+    required int sessionUserId,
+  }) async {
     final result = await _apiClient.get(
       '/Profile/Get',
-      queryParameters: {'Id': userId.toString()},
+      queryParameters: {'Id': '$userId', 'SessionUserId': '$sessionUserId'},
     );
     return _readProfile(result, userId);
   }
@@ -154,8 +158,11 @@ class ProfileService {
   Map<String, dynamic> _readProfile(Map<String, dynamic> result, int userId) {
     if (result['success'] != true) return result;
     final data = result['data'];
-    final message = _readMessage(data);
-    if (data is Map<String, dynamic> && data['Success'] == false) {
+    final status = data is Map<String, dynamic> ? data['APIResponse'] : null;
+    final statusMessage = _readMessage(status);
+    final message = statusMessage.isEmpty ? _readMessage(data) : statusMessage;
+    if ((data is Map<String, dynamic> && data['Success'] == false) ||
+        (status is Map<String, dynamic> && status['Success'] == false)) {
       return {
         'success': false,
         'message': message.isNotEmpty
@@ -172,7 +179,11 @@ class ProfileService {
         data['ProfileInfo'] as Map<String, dynamic>,
       );
       if (profile.id != userId) throw const FormatException();
-      return {'success': true, 'profile': profile};
+      return {
+        'success': true,
+        'profile': profile,
+        'posts': ProfilePost.readOutput(data['PostOutput']),
+      };
     } on FormatException {
       return {
         'success': false,

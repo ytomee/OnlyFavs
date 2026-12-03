@@ -1,28 +1,35 @@
-import 'dart:ui' show ImageFilter;
-
+import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 
+import '../models/profile_post.dart';
 import '../models/user_profile.dart';
+import '../services/post_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/access_settings_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/profile_avatar.dart';
+import '../widgets/profile_post_card.dart';
 import 'edit_profile_screen.dart';
+import 'post_comments_screen.dart';
 import 'share_profile_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   final int userId;
   final int sessionUserId;
   final ProfileService profileService;
+  final PostService postService;
   final ValueChanged<int> onTabSelected;
+  final int refreshCount;
 
   const ProfileScreen({
     super.key,
     required this.userId,
     required this.sessionUserId,
     required this.profileService,
+    required this.postService,
     required this.onTabSelected,
+    this.refreshCount = 0,
   });
 
   @override
@@ -31,6 +38,8 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   UserProfile? _profile;
+  List<ProfilePost> _posts = const [];
+  Map<int, Future<void>> _pendingLikes = {};
   bool _isLoading = true;
   String? _error;
   int _loadRequest = 0;
@@ -46,8 +55,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.userId != widget.userId) {
+    final identityChanged =
+        oldWidget.userId != widget.userId ||
+        oldWidget.sessionUserId != widget.sessionUserId;
+    if (identityChanged) {
       _profile = null;
+      _posts = const [];
+      _pendingLikes = {};
+    }
+    if (identityChanged || oldWidget.refreshCount != widget.refreshCount) {
       _loadProfile();
     }
   }
@@ -58,12 +74,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _error = null;
     });
     final request = ++_loadRequest;
-    final result = await widget.profileService.getProfile(widget.userId);
+    if (_pendingLikes.isNotEmpty) {
+      await Future.wait(_pendingLikes.values);
+      if (!mounted || request != _loadRequest) return;
+    }
+    final result = await widget.profileService.getProfile(
+      userId: widget.userId,
+      sessionUserId: widget.sessionUserId,
+    );
     if (!mounted || request != _loadRequest) return;
     setState(() {
       _isLoading = false;
       if (result['success'] == true) {
         _profile = result['profile'] as UserProfile;
+        _posts = result['posts'] as List<ProfilePost>;
       } else {
         _error = result['message'] as String;
       }
@@ -112,6 +136,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
           'As alterações foram guardadas, mas não foi possível carregar '
           'o perfil atualizado. $_error';
     });
+  }
+
+  void _openComments(ProfilePost post) {
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PostCommentsScreen(
+          comments: post.comments,
+          onTabSelected: widget.onTabSelected,
+        ),
+      ),
+    );
+  }
+
+  void _togglePostLike(ProfilePost post) {
+    final postId = post.id;
+    if (_isLoading || postId == null || _pendingLikes.containsKey(postId)) {
+      return;
+    }
+    setState(() {
+      _pendingLikes[postId] = _savePostLike(post, postId);
+    });
+  }
+
+  Future<void> _savePostLike(ProfilePost post, int postId) async {
+    final pendingLikes = _pendingLikes;
+    final result = await widget.postService.setLike(
+      sessionUserId: widget.sessionUserId,
+      postId: postId,
+      desiredLike: !post.isLikedByMe,
+      likesCount: post.likesCount,
+      isLikedByMe: post.isLikedByMe,
+    );
+    if (!mounted || !identical(pendingLikes, _pendingLikes)) return;
+
+    final success = result['success'] == true;
+    setState(() {
+      pendingLikes.remove(postId);
+      if (success) {
+        _posts = [
+          for (final item in _posts)
+            if (item.id == postId)
+              item.withLike(
+                likesCount: result['likesCount'] as int,
+                isLikedByMe: result['isLikedByMe'] as bool,
+              )
+            else
+              item,
+        ];
+      }
+    });
+    if (!success) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(result['message'] as String)));
+    }
   }
 
   @override
@@ -310,7 +389,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Text(
                 isOwner
                     ? 'As minhas publicações'
-                    : isReserved
+                    : isReserved && _posts.isEmpty
                     ? 'Publicações reservadas'
                     : 'Publicações',
                 style: TextStyle(
@@ -319,8 +398,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (isReserved && profile.publicationCount > 0)
-                const _ReservedContent()
+              if (_posts.isNotEmpty)
+                for (final (index, post) in _posts.indexed) ...[
+                  if (index > 0) const SizedBox(height: 24),
+                  ProfilePostCard(
+                    post: post,
+                    onLikePressed:
+                        post.id == null || _pendingLikes.containsKey(post.id)
+                        ? null
+                        : () => _togglePostLike(post),
+                    onCommentsPressed: () => _openComments(post),
+                  ),
+                ]
+              else if (isReserved && profile.publicationCount > 0)
+                const ReservedPostContent()
               else
                 Container(
                   width: double.infinity,
@@ -333,7 +424,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     children: [
                       const Icon(
-                        Icons.photo_library_outlined,
+                        FluentIcons.image_multiple_24_regular,
                         size: 36,
                         color: AppTheme.grey,
                       ),
@@ -419,59 +510,6 @@ class _SubscriptionOffer extends StatelessWidget {
                 ),
               ],
             ),
-    );
-  }
-}
-
-class _ReservedContent extends StatelessWidget {
-  const _ReservedContent();
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-              child: Image.asset(
-                'assets/images/banner.jpg',
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-              ),
-            ),
-          ),
-          const Positioned.fill(child: ColoredBox(color: Color(0xA6111822))),
-          const SizedBox(
-            width: double.infinity,
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 32),
-              child: Column(
-                children: [
-                  Icon(Icons.lock_outline, color: Colors.white, size: 28),
-                  SizedBox(height: 8),
-                  Text(
-                    'Conteúdo reservado',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Acesso exclusivo a subscritores.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -8,6 +8,7 @@ class ApiClient {
   static const siteUrl =
       'https://personal-ctmif2sq.outsystemscloud.com/OnlyFavs';
   static const baseUrl = '$siteUrl/rest';
+  static const _defaultTimeout = Duration(seconds: 20);
 
   final http.Client _client;
 
@@ -21,18 +22,21 @@ class ApiClient {
   Future<Map<String, dynamic>> post(
     String endpoint, {
     Map<String, dynamic>? body,
-  }) => _request('POST', endpoint, body: body ?? {});
+    Duration timeout = _defaultTimeout,
+  }) => _request('POST', endpoint, body: body ?? {}, timeout: timeout);
 
   Future<Map<String, dynamic>> put(
     String endpoint, {
-    required Map<String, dynamic> body,
-  }) => _request('PUT', endpoint, body: body);
+    Map<String, String>? queryParameters,
+    Map<String, dynamic>? body,
+  }) => _request('PUT', endpoint, queryParameters: queryParameters, body: body);
 
   Future<Map<String, dynamic>> _request(
     String method,
     String endpoint, {
     Map<String, String>? queryParameters,
     Map<String, dynamic>? body,
+    Duration timeout = _defaultTimeout,
   }) async {
     final url = Uri.parse('$baseUrl$endpoint')
         .replace(queryParameters: queryParameters);
@@ -47,10 +51,11 @@ class ApiClient {
       response = await _client
           .send(request)
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 20));
+          .timeout(timeout);
     } on TimeoutException {
       return {
         'success': false,
+        'timedOut': true,
         'message': 'O servidor demorou a responder. Tenta novamente.',
       };
     } catch (_) {
@@ -74,11 +79,18 @@ class ApiClient {
         return {'success': true, 'data': data};
       }
 
+      final apiResponse = data['APIResponse'];
+      final nestedMessage = apiResponse is Map<String, dynamic>
+          ? apiResponse['Message']
+          : null;
+      final message = nestedMessage is String && nestedMessage.trim().isNotEmpty
+          ? nestedMessage
+          : data['Message'];
       return {
         'success': false,
         'statusCode': response.statusCode,
-        'message': data['Message'] is String
-            ? data['Message']
+        'message': message is String && message.trim().isNotEmpty
+            ? message.trim()
             : 'Não foi possível concluir o pedido (HTTP ${response.statusCode}).',
       };
     } on FormatException {

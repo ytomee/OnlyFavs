@@ -4,25 +4,52 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:onlyfavs/models/profile_post.dart';
 import 'package:onlyfavs/models/user_profile.dart';
 
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
 void main() {
-  test('GET envia o ID no URL, sem body, e lê os dados do servidor', () async {
+  test('GET envia os dois IDs e lê o perfil e as publicações', () async {
     final service = testProfileService((request) async {
       expect(request.method, 'GET');
       expect(request.url.path, '/OnlyFavs/rest/Profile/Get');
-      expect(request.url.queryParameters, {'Id': '7'});
+      expect(request.url.queryParameters, {'Id': '7', 'SessionUserId': '42'});
       expect(request.body, isEmpty);
       return jsonResponse({
         'ProfileInfo': {...testProfile, 'Avatar': 'AQID', 'Banner': 'BAUG'},
+        'PostOutput': [
+          {
+            'PostQuery': {
+              'Id': 1234567891234567,
+              'Description': 'Vista da serra',
+              'ProfilePicture': 'BAUG',
+              'AccountName': 'Maria Pinto',
+              'CreatedOn': '2014-12-31T23:59:59.938Z',
+              'IsAvailableToPurchase': false,
+              'IsVisible': true,
+              'Likes': 12,
+              'IsLikedByMe': true,
+            },
+            'Attachments': [
+              {'PostId': 1234567891234567, 'Content': 'AQID'},
+            ],
+            'Comments': [
+              {
+                'PostId': 1234567891234567,
+                'Name': 'Ana Martins',
+                'Content': 'Que vista incrível!',
+                'CreatedOn': '2015-01-01T12:00:00Z',
+              },
+            ],
+          },
+        ],
         'APIResponse': {'Success': true},
       });
     });
     addTearDown(service.dispose);
-    final result = await service.getProfile(7);
+    final result = await service.getProfile(userId: 7, sessionUserId: 42);
     expect(result['success'], isTrue);
     final profile = result['profile'] as UserProfile;
     expect(profile.id, 7);
@@ -35,6 +62,19 @@ void main() {
     expect(profile.videoCount, 9);
     expect(profile.avatar, [1, 2, 3]);
     expect(profile.banner, [4, 5, 6]);
+    final post = (result['posts'] as List<ProfilePost>).single;
+    expect(post.id, 1234567891234567);
+    expect(post.likesCount, 12);
+    expect(post.isLikedByMe, isTrue);
+    expect(post.description, 'Vista da serra');
+    expect(post.accountName, 'Maria Pinto');
+    expect(post.profilePicture, [4, 5, 6]);
+    expect(post.createdOn, DateTime.utc(2014, 12, 31, 23, 59, 59, 938));
+    expect(post.attachments.single.decoded.bytes, [1, 2, 3]);
+    final comment = post.comments.single;
+    expect(comment.name, 'Ana Martins');
+    expect(comment.content, 'Que vista incrível!');
+    expect(comment.createdOn, DateTime.utc(2015, 1, 1, 12));
   });
 
   test('PUT envia os dois IDs e os dados editáveis no body', () async {
@@ -152,7 +192,7 @@ void main() {
 
   test('aceita a resposta do GET sem biografia e visibilidade', () async {
     final service = testProfileService((request) async {
-      expect(request.url.queryParameters, {'Id': '10'});
+      expect(request.url.queryParameters, {'Id': '10', 'SessionUserId': '10'});
       return jsonResponse({
         'ProfileInfo': {
           'Id': 10,
@@ -165,7 +205,7 @@ void main() {
       });
     });
     addTearDown(service.dispose);
-    final result = await service.getProfile(10);
+    final result = await service.getProfile(userId: 10, sessionUserId: 10);
     expect(result['success'], isTrue);
     final profile = result['profile'] as UserProfile;
     expect(profile.id, 10);
@@ -192,7 +232,7 @@ void main() {
         }),
       );
       addTearDown(service.dispose);
-      final result = await service.getProfile(7);
+      final result = await service.getProfile(userId: 7, sessionUserId: 7);
       expect(result['success'], isTrue);
       final profile = result['profile'] as UserProfile;
       expect(profile.biography, isEmpty);
@@ -254,10 +294,26 @@ void main() {
       }),
     );
     addTearDown(service.dispose);
-    final result = await service.getProfile(7);
+    final result = await service.getProfile(userId: 7, sessionUserId: 7);
     expect(result['success'], isFalse);
     expect(result['message'], 'Este username já está a ser utilizado.');
   });
+
+  for (final status in [200, 404]) {
+    test('GET lê o erro de APIResponse com HTTP $status', () async {
+      final service = testProfileService(
+        (_) async => jsonResponse({
+          'ProfileInfo': testProfile,
+          'PostOutput': [],
+          'APIResponse': {'Success': false, 'Message': 'Perfil indisponível.'},
+        }, status),
+      );
+      addTearDown(service.dispose);
+      final result = await service.getProfile(userId: 7, sessionUserId: 7);
+      expect(result['success'], isFalse);
+      expect(result['message'], 'Perfil indisponível.');
+    });
+  }
 
   for (final user in [
     null,
@@ -274,7 +330,7 @@ void main() {
           }),
         );
         addTearDown(service.dispose);
-        final result = await service.getProfile(7);
+        final result = await service.getProfile(userId: 7, sessionUserId: 7);
         expect(result['success'], isFalse);
         expect(result['message'], 'Utilizador não encontrado.');
       },
@@ -289,7 +345,7 @@ void main() {
       }, 404),
     );
     addTearDown(service.dispose);
-    final result = await service.getProfile(7);
+    final result = await service.getProfile(userId: 7, sessionUserId: 7);
     expect(result['success'], isFalse);
     expect(result['message'], 'Utilizador não encontrado.');
   });
@@ -312,7 +368,8 @@ void main() {
     test('rejeita resposta de perfil inválida: $invalid', () async {
       final service = testProfileService((_) async => jsonResponse(invalid));
       addTearDown(service.dispose);
-      expect((await service.getProfile(7))['success'], isFalse);
+      final result = await service.getProfile(userId: 7, sessionUserId: 7);
+      expect(result['success'], isFalse);
     });
   }
 
@@ -323,7 +380,7 @@ void main() {
     });
     addTearDown(service.dispose);
     expect(
-      (await service.getProfile(7))['message'],
+      (await service.getProfile(userId: 7, sessionUserId: 7))['message'],
       contains('ligar ao servidor'),
     );
     final result = await service.updateProfile(

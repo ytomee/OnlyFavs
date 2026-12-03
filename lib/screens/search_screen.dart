@@ -193,6 +193,7 @@ class _SearchScreenState extends State<SearchScreen> {
           contentPadding: const EdgeInsets.symmetric(horizontal: 4),
           leading: CircleAvatar(
             radius: 24,
+            backgroundColor: Colors.white,
             backgroundImage: const AssetImage('assets/images/user.png'),
             foregroundImage: avatar == null
                 ? null

@@ -35,6 +35,10 @@ dependencies:
   qr_flutter: ^4.1.0
   share_plus: ^13.3.1
   image_picker: ^1.2.4
+  mime: ^2.1.0
+  path_provider: ^2.1.6
+  video_player: ^2.11.1
+  fluentui_system_icons: ^1.1.273
 
 dev_dependencies:
   flutter_test:

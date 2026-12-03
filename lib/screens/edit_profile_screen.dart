@@ -63,7 +63,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       _isLoading = true;
       _loadError = null;
     });
-    final result = await widget.profileService.getProfile(widget.userId);
+    final result = await widget.profileService.getProfile(
+      userId: widget.userId,
+      sessionUserId: widget.sessionUserId,
+    );
     if (!mounted) return;
     setState(() {
       _isLoading = false;
