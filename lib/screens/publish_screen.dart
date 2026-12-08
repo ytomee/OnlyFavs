@@ -329,7 +329,7 @@ class _PublishScreenState extends State<PublishScreen> {
               ),
               const SizedBox(height: 16),
               PrimaryButton(
-                text: _isPublishing ? 'A publicar…' : 'Publicar',
+                text: 'Publicar',
                 onPressed: _isBusy ? null : _publish,
               ),
             ],

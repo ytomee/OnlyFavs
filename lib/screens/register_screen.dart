@@ -162,9 +162,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(height: 28),
                     PrimaryButton(
-                      text: _controller.isLoading
-                          ? 'A criar conta...'
-                          : 'Criar conta',
+                      text: 'Criar conta',
                       onPressed: _controller.isLoading ? null : _register,
                     ),
                     const SizedBox(height: 28),

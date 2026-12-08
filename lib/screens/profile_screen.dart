@@ -21,6 +21,7 @@ class ProfileScreen extends StatefulWidget {
   final PostService postService;
   final ValueChanged<int> onTabSelected;
   final int refreshCount;
+  final bool isActive;
 
   const ProfileScreen({
     super.key,
@@ -30,6 +31,7 @@ class ProfileScreen extends StatefulWidget {
     required this.postService,
     required this.onTabSelected,
     this.refreshCount = 0,
+    this.isActive = true,
   });
 
   @override
@@ -138,16 +140,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  void _openComments(ProfilePost post) {
-    Navigator.push<void>(
+  Future<void> _openComments(ProfilePost post, UserProfile profile) async {
+    final userId = widget.userId;
+    final sessionUserId = widget.sessionUserId;
+    final sent = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => PostCommentsScreen(
-          comments: post.comments,
+          post: post,
+          profile: profile,
+          sessionUserId: sessionUserId,
+          postService: widget.postService,
           onTabSelected: widget.onTabSelected,
         ),
       ),
     );
+    if (!mounted ||
+        sent != true ||
+        widget.userId != userId ||
+        widget.sessionUserId != sessionUserId) {
+      return;
+    }
+    await _refreshAfterSave('Comentário publicado.');
   }
 
   void _togglePostLike(ProfilePost post) {
@@ -403,15 +417,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   if (index > 0) const SizedBox(height: 24),
                   ProfilePostCard(
                     post: post,
+                    profile: profile,
+                    sessionUserId: widget.sessionUserId,
+                    postService: widget.postService,
+                    isActive: widget.isActive,
                     onLikePressed:
                         post.id == null || _pendingLikes.containsKey(post.id)
                         ? null
                         : () => _togglePostLike(post),
-                    onCommentsPressed: () => _openComments(post),
+                    onCommentsPressed: () => _openComments(post, profile),
                   ),
                 ]
               else if (isReserved && profile.publicationCount > 0)
-                const ReservedPostContent()
+                ReservedPostContent(profile: profile)
               else
                 Container(
                   width: double.infinity,

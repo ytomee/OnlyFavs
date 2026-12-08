@@ -77,6 +77,35 @@ void main() {
     expect(comment.createdOn, DateTime.utc(2015, 1, 1, 12));
   });
 
+  test('só oferece compra individual em posts reservados com preço', () async {
+    final service = testProfileService(
+      (_) async => jsonResponse({
+        'ProfileInfo': {...testProfile, 'IsPublic': false, 'PostPrice': 3.99},
+        'PostOutput': [
+          for (final (id, available, price) in [
+            (1, true, 5.50),
+            (2, true, null),
+            (3, false, 5.50),
+            (4, true, 0),
+          ])
+            {
+              'PostQuery': {
+                'Id': id,
+                'IsVisible': false,
+                'IsAvailableToPurchase': available,
+                if (price != null) 'IndividualPrice': price,
+              },
+            },
+        ],
+      }),
+    );
+    addTearDown(service.dispose);
+    final result = await service.getProfile(userId: 7, sessionUserId: 42);
+    expect(result['success'], isTrue);
+    final posts = result['posts'] as List<ProfilePost>;
+    expect(posts.map((post) => post.purchasePrice), [5.50, 3.99, null, null]);
+  });
+
   test('PUT envia os dois IDs e os dados editáveis no body', () async {
     final service = testProfileService((request) async {
       expect(request.method, 'PUT');

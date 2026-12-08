@@ -56,18 +56,25 @@ void main() {
     tester,
   ) async {
     var requests = 0;
+    final response = Completer<http.Response>();
     final auth = testAuth((request) async {
       requests++;
       expect(request.url.path, endsWith('/Users/Login'));
-      return jsonResponse({'User': testUser});
+      return response.future;
     });
     await openApp(tester, auth);
     await tester.tap(find.text('Já tenho conta'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), 'tomas@exemplo.com');
     await tester.enterText(find.byType(TextField).at(1), 'palavra-passe');
-    await tester.ensureVisible(find.text('LOGIN'));
-    await tester.tap(find.text('LOGIN'));
+    final submit = find.widgetWithText(ElevatedButton, 'LOGIN');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.tap(submit);
+    await tester.pump();
+    expect(tester.widget<ElevatedButton>(submit).onPressed, isNull);
+    expect(requests, 1);
+    response.complete(jsonResponse({'User': testUser}));
     await tester.pumpAndSettle();
 
     expect(find.byType(HomeScreen), findsOneWidget);
@@ -172,12 +179,10 @@ void main() {
     final submit = find.widgetWithText(ElevatedButton, 'Criar conta');
     await tester.ensureVisible(submit);
     await tester.tap(submit);
+    await tester.tap(submit);
     await tester.pump();
 
-    final loadingButton = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, 'A criar conta...'),
-    );
-    expect(loadingButton.onPressed, isNull);
+    expect(tester.widget<ElevatedButton>(submit).onPressed, isNull);
     expect(requests, 1);
 
     response.complete(jsonResponse({}));

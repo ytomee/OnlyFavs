@@ -12,6 +12,16 @@ class PostService {
 
   PostService({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
 
+  Future<void> markSeen({
+    required int sessionUserId,
+    required int postId,
+  }) async {
+    await _apiClient.post(
+      '/Posts/Seen',
+      queryParameters: {'SessionUserId': '$sessionUserId', 'PostId': '$postId'},
+    );
+  }
+
   Future<Map<String, dynamic>> setLike({
     required int sessionUserId,
     required int postId,
@@ -55,6 +65,28 @@ class PostService {
       };
     }
     return {'success': true, 'likesCount': count, 'isLikedByMe': liked};
+  }
+
+  Future<Map<String, dynamic>> addComment({
+    required int sessionUserId,
+    required int postId,
+    required String comment,
+  }) async {
+    final result = await _apiClient.post(
+      '/Posts/Comment',
+      queryParameters: {
+        'SessionUserId': '$sessionUserId',
+        'PostId': '$postId',
+        'Comment': comment.trim(),
+      },
+    );
+    if (result['timedOut'] == true) {
+      return {
+        'success': false,
+        'message': 'O servidor demorou a responder. Confirma se o comentário foi publicado antes de voltar a enviar.',
+      };
+    }
+    return _readWriteResult(result, 'Não foi possível publicar o comentário.');
   }
 
   Future<Map<String, dynamic>> createPost({
@@ -115,6 +147,13 @@ class PostService {
         'message': 'O servidor demorou a responder. Confirma se a publicação foi criada antes de voltar a enviar.',
       };
     }
+    return _readWriteResult(result, 'Não foi possível criar a publicação.');
+  }
+
+  Map<String, dynamic> _readWriteResult(
+    Map<String, dynamic> result,
+    String fallbackMessage,
+  ) {
     if (result['success'] != true) return result;
 
     final data = result['data'] as Map<String, dynamic>;
@@ -125,7 +164,7 @@ class PostService {
       'success': false,
       'message': message is String && message.trim().isNotEmpty
           ? message.trim()
-          : 'Não foi possível criar a publicação.',
+          : fallbackMessage,
     };
   }
 

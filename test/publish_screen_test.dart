@@ -119,8 +119,9 @@ void main() {
       final publish = find.byType(PrimaryButton);
       await tester.ensureVisible(publish);
       await tester.tap(publish);
+      await tester.tap(publish);
       await tester.pumpAndSettle();
-      expect(tester.widget<PrimaryButton>(publish).text, 'A publicar…');
+      expect(tester.widget<PrimaryButton>(publish).text, 'Publicar');
       expect(tester.widget<PrimaryButton>(publish).onPressed, isNull);
       expect(requests, hasLength(1));
       expect(requests.single.method, 'POST');

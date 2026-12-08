@@ -143,7 +143,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 20),
                     PrimaryButton(
-                      text: _controller.isLoading ? 'A entrar...' : 'LOGIN',
+                      text: 'LOGIN',
                       onPressed: _controller.isLoading ? null : _login,
                     ),
                     const SizedBox(height: 28),

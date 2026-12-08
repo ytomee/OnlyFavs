@@ -2,21 +2,73 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 
 import '../models/profile_post.dart';
+import '../models/user_profile.dart';
+import '../services/post_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_nav_bar.dart';
+import '../widgets/profile_post_card.dart';
+import '../widgets/relative_time_text.dart';
 
-class PostCommentsScreen extends StatelessWidget {
+class PostCommentsScreen extends StatefulWidget {
   const PostCommentsScreen({
     super.key,
-    required this.comments,
+    required this.post,
+    required this.profile,
+    required this.sessionUserId,
+    required this.postService,
     required this.onTabSelected,
   });
 
-  final List<PostComment> comments;
+  final ProfilePost post;
+  final UserProfile profile;
+  final int sessionUserId;
+  final PostService postService;
   final ValueChanged<int> onTabSelected;
 
-  Widget _commentTile(BuildContext context, PostComment comment) {
-    final createdOn = comment.createdOn?.toLocal();
+  @override
+  State<PostCommentsScreen> createState() => _PostCommentsScreenState();
+}
+
+class _PostCommentsScreenState extends State<PostCommentsScreen> {
+  final _comment = TextEditingController();
+  bool _isSending = false;
+  String? _sendError;
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
+  Future<void> _sendComment() async {
+    final postId = widget.post.id;
+    final comment = _comment.text.trim();
+    if (_isSending || postId == null || comment.isEmpty) return;
+
+    setState(() {
+      _isSending = true;
+      _sendError = null;
+    });
+    FocusScope.of(context).unfocus();
+    final result = await widget.postService.addComment(
+      sessionUserId: widget.sessionUserId,
+      postId: postId,
+      comment: comment,
+    );
+    if (!mounted) return;
+    if (result['success'] == true) {
+      Navigator.pop(context, true);
+      return;
+    }
+
+    setState(() {
+      _isSending = false;
+      _sendError = result['message'] as String;
+    });
+  }
+
+  Widget _commentTile(PostComment comment) {
+    final createdOn = comment.createdOn;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppTheme.fieldBackground,
@@ -34,12 +86,7 @@ class PostCommentsScreen extends StatelessWidget {
                   comment.name.isEmpty ? 'Utilizador' : comment.name,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-                if (createdOn != null)
-                  Text(
-                    MaterialLocalizations.of(context)
-                        .formatCompactDate(createdOn),
-                    style: const TextStyle(color: AppTheme.grey, fontSize: 13),
-                  ),
+                if (createdOn != null) RelativeTimeText(createdOn),
               ],
             ),
             if (comment.content.isNotEmpty) ...[
@@ -54,85 +101,109 @@ class PostCommentsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final post = widget.post;
+    final comments = post.comments;
     final count = comments.length;
     return Scaffold(
       appBar: AppBar(title: const Text('Comentários')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: count == 0
-                    ? const Center(
-                        child: SingleChildScrollView(
-                          padding: EdgeInsets.all(20),
-                          child: Text(
-                            'Ainda não há comentários, sê o primeiro a comentar.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppTheme.grey,
-                              fontSize: 16,
-                            ),
+      body: PopScope<bool>(
+        canPop: !_isSending,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 600),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                    itemCount: count + 2,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return AbsorbPointer(
+                          absorbing: _isSending,
+                          child: ProfilePostCard.preview(
+                            post: post,
+                            profile: widget.profile,
+                            sessionUserId: widget.sessionUserId,
+                            postService: widget.postService,
                           ),
-                        ),
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                        itemCount: count + 1,
-                        itemBuilder: (context, index) {
-                          if (index == 0) {
-                            return Text(
-                              count == 1
-                                  ? '1 comentário'
-                                  : '$count comentários',
-                              style: const TextStyle(
-                                color: AppTheme.grey,
-                                fontSize: 16,
-                              ),
-                            );
-                          }
-                          return _commentTile(context, comments[index - 1]);
-                        },
-                        separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Row(
-                  children: [
-                    const Expanded(
-                      child: TextField(
-                        textCapitalization: TextCapitalization.sentences,
-                        decoration: InputDecoration(
-                          hintText: 'Escreve um comentário…',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      onPressed: () {},
-                      tooltip: 'Enviar comentário',
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppTheme.primaryRed,
-                        foregroundColor: Colors.white,
-                      ),
-                      icon: const Icon(FluentIcons.arrow_up_24_regular),
-                    ),
-                  ],
+                        );
+                      }
+                      if (index == 1) {
+                        return Text(
+                          switch (count) {
+                            0 => 'Ainda não há comentários, sê o primeiro a comentar.',
+                            1 => '1 comentário',
+                            _ => '$count comentários',
+                          },
+                          textAlign: count == 0 ? TextAlign.center : null,
+                          style: const TextStyle(
+                            color: AppTheme.grey,
+                            fontSize: 16,
+                          ),
+                        );
+                      }
+                      return _commentTile(comments[index - 2]);
+                    },
+                    separatorBuilder: (_, index) =>
+                        SizedBox(height: index == 0 ? 24 : 12),
+                  ),
                 ),
-              ),
-            ],
+                if (post.id != null) _buildComposer(),
+              ],
+            ),
           ),
         ),
       ),
       bottomNavigationBar: AppNavBar(
         currentIndex: AppNavBar.profileIndex,
-        onTap: (index) {
-          Navigator.pop(context);
-          onTabSelected(index);
-        },
+        onTap: _isSending
+            ? null
+            : (index) {
+                if (_isSending) return;
+                Navigator.pop(context);
+                widget.onTabSelected(index);
+              },
+      ),
+    );
+  }
+
+  Widget _buildComposer() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _comment,
+              readOnly: _isSending,
+              textCapitalization: TextCapitalization.sentences,
+              textInputAction: TextInputAction.send,
+              onSubmitted: (_) => _sendComment(),
+              decoration: InputDecoration(
+                hintText: 'Escreve um comentário…',
+                errorText: _sendError,
+                errorMaxLines: 3,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _comment,
+            builder: (context, value, _) => IconButton.filled(
+              onPressed: _isSending || value.text.trim().isEmpty
+                  ? null
+                  : _sendComment,
+              tooltip: 'Enviar comentário',
+              style: IconButton.styleFrom(
+                backgroundColor: AppTheme.primaryRed,
+                foregroundColor: Colors.white,
+              ),
+              icon: const Icon(FluentIcons.arrow_up_24_regular),
+            ),
+          ),
+        ],
       ),
     );
   }

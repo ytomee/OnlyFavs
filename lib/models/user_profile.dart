@@ -34,6 +34,7 @@ class UserProfile {
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final defaultPostPrice = json['PostPrice'] ?? json['DefaultPostPrice'];
     if (json['Id'] is! int ||
         (json['Id'] as int) <= 0 ||
         json['Name'] is! String ||
@@ -43,7 +44,7 @@ class UserProfile {
         (json['Biography'] != null && json['Biography'] is! String) ||
         (json['IsPublic'] != null && json['IsPublic'] is! bool) ||
         !_isPrice(json['MonthlyPrice']) ||
-        !_isPrice(json['DefaultPostPrice']) ||
+        !_isPrice(defaultPostPrice) ||
         !_isCount(json['PublicationCount']) ||
         !_isCount(json['PhotoCount']) ||
         !_isCount(json['VideoCount'])) {
@@ -57,7 +58,7 @@ class UserProfile {
       biography: json['Biography'] as String? ?? '',
       isPublic: json['IsPublic'] as bool? ?? false,
       monthlyPrice: json['MonthlyPrice'] as num?,
-      defaultPostPrice: json['DefaultPostPrice'] as num?,
+      defaultPostPrice: defaultPostPrice as num?,
       publicationCount: json['PublicationCount'] as int? ?? 0,
       photoCount: json['PhotoCount'] as int? ?? 0,
       videoCount: json['VideoCount'] as int? ?? 0,

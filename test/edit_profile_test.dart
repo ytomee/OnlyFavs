@@ -239,16 +239,16 @@ void main() {
       final save = find.widgetWithText(ElevatedButton, 'Guardar alterações');
       await tester.ensureVisible(save);
       await tester.tap(save);
+      await tester.tap(save);
       await tester.pump();
-      final loading = find.widgetWithText(ElevatedButton, 'A guardar...');
-      expect(tester.widget<ElevatedButton>(loading).onPressed, isNull);
+      expect(tester.widget<ElevatedButton>(save).onPressed, isNull);
       expect(
         tester
             .widget<BottomNavigationBar>(find.byType(BottomNavigationBar))
             .onTap,
         isNull,
       );
-      await tester.tap(loading);
+      await tester.tap(save, warnIfMissed: false);
       await tester.binding.handlePopRoute();
       await tester.pump();
       expect(find.byType(EditProfileScreen), findsOneWidget);

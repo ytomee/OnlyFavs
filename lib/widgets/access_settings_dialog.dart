@@ -316,7 +316,7 @@ class _AccessSettingsDialogState extends State<AccessSettingsDialog> {
                           shape: buttonShape,
                         ),
                         onPressed: _isSaving ? null : _save,
-                        child: Text(_isSaving ? 'A guardar…' : 'Guardar'),
+                        child: const Text('Guardar'),
                       ),
                     ],
                   ),

@@ -345,9 +345,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                   ),
                                   const SizedBox(height: 24),
                                   PrimaryButton(
-                                    text: _isSaving
-                                        ? 'A guardar...'
-                                        : 'Guardar alterações',
+                                    text: 'Guardar alterações',
                                     onPressed: _isSaving || _isPickingImage
                                         ? null
                                         : _save,

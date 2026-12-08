@@ -182,7 +182,10 @@ class ProfileService {
       return {
         'success': true,
         'profile': profile,
-        'posts': ProfilePost.readOutput(data['PostOutput']),
+        'posts': ProfilePost.readOutput(
+          data['PostOutput'],
+          defaultPostPrice: profile.defaultPostPrice,
+        ),
       };
     } on FormatException {
       return {

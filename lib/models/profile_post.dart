@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show ImageDescriptor, ImmutableBuffer;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:mime/mime.dart';
 
 import 'profile_image_content.dart';
@@ -8,6 +10,7 @@ import 'profile_image_content.dart';
 class ProfilePost {
   final int? id;
   final bool isVisible;
+  final num? purchasePrice;
   final String description;
   final String accountName;
   final Uint8List? profilePicture;
@@ -20,6 +23,7 @@ class ProfilePost {
   const ProfilePost._({
     required this.id,
     required this.isVisible,
+    required this.purchasePrice,
     required this.description,
     required this.accountName,
     required this.profilePicture,
@@ -34,6 +38,7 @@ class ProfilePost {
       ProfilePost._(
         id: id,
         isVisible: isVisible,
+        purchasePrice: purchasePrice,
         description: description,
         accountName: accountName,
         profilePicture: profilePicture,
@@ -44,22 +49,35 @@ class ProfilePost {
         comments: comments,
       );
 
-  static List<ProfilePost> readOutput(Object? output) => [
+  static List<ProfilePost> readOutput(
+    Object? output, {
+    num? defaultPostPrice,
+  }) => [
     for (final post in _records(output))
       if (post['PostQuery'] case final Map<String, dynamic> query)
-        ProfilePost._fromJson(query, post),
+        ProfilePost._fromJson(query, post, defaultPostPrice: defaultPostPrice),
   ];
 
   factory ProfilePost._fromJson(
     Map<String, dynamic> query,
-    Map<String, dynamic> post,
-  ) {
+    Map<String, dynamic> post, {
+    required num? defaultPostPrice,
+  }) {
     final id = query['Id'];
     final isVisible = query['IsVisible'] == true;
+    final price = query['IndividualPrice'] ?? defaultPostPrice;
     final likes = query['Likes'];
     return ProfilePost._(
       id: id is int && id > 0 ? id : null,
       isVisible: isVisible,
+      purchasePrice:
+          !isVisible &&
+              query['IsAvailableToPurchase'] == true &&
+              price is num &&
+              price.isFinite &&
+              price >= 0.01
+          ? price
+          : null,
       description: _text(query['Description']),
       accountName: _text(query['AccountName']),
       profilePicture: decodeProfileImage(query['ProfilePicture']),
@@ -87,6 +105,32 @@ class PostAttachment {
   PostAttachment(this.content);
 
   late final ({Uint8List? bytes, String type}) decoded = _decode();
+  Future<double?>? _imageAspectRatio;
+
+  Future<double?> get imageAspectRatio =>
+      _imageAspectRatio ??= _readImageAspectRatio().then((ratio) {
+        _imageAspectRatio = SynchronousFuture(ratio);
+        return ratio;
+      });
+
+  Future<double?> _readImageAspectRatio() async {
+    final (:bytes, :type) = decoded;
+    if (bytes == null || type.startsWith('video/')) return null;
+
+    final buffer = await ImmutableBuffer.fromUint8List(bytes);
+    ImageDescriptor? descriptor;
+    try {
+      descriptor = await ImageDescriptor.encoded(buffer);
+      final width = descriptor.width;
+      final height = descriptor.height;
+      return width > 0 && height > 0 ? width / height : null;
+    } on Exception {
+      return null;
+    } finally {
+      descriptor?.dispose();
+      buffer.dispose();
+    }
+  }
 
   ({Uint8List? bytes, String type}) _decode() {
     try {

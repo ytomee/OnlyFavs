@@ -226,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 postService: widget.postService,
                 onTabSelected: _selectTab,
                 refreshCount: _profileRefreshCount,
+                isActive: _selectedIndex == AppNavBar.profileIndex,
               )
             else
               const SizedBox.shrink(),

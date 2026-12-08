@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:onlyfavs/main.dart';
+import 'package:onlyfavs/models/profile_post.dart';
+import 'package:onlyfavs/models/user_profile.dart';
 import 'package:onlyfavs/screens/profile_screen.dart';
 import 'package:onlyfavs/screens/share_profile_screen.dart';
 import 'package:onlyfavs/services/api_client.dart';
@@ -18,12 +20,17 @@ import 'package:onlyfavs/services/profile_service.dart';
 import 'package:onlyfavs/theme/app_theme.dart';
 import 'package:onlyfavs/widgets/profile_post_card.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
 void main() {
   setUp(() {
+    final controller = VisibilityDetectorController.instance;
+    final updateInterval = controller.updateInterval;
+    controller.updateInterval = Duration.zero;
+    addTearDown(() => controller.updateInterval = updateInterval);
     FlutterSecureStorage.setMockInitialValues({
       AuthService.userKey: jsonEncode(testUser),
     });
@@ -143,7 +150,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
     final updates = <Map<String, dynamic>>[];
-    var failNextSave = true;
+    final firstSave = Completer<http.Response>();
+    var saveRequests = 0;
     final savedProfile = <String, dynamic>{
       ...testProfile,
       'MonthlyPrice': 8.50,
@@ -152,12 +160,8 @@ void main() {
     final profiles = testProfileService((request) async {
       if (request.method == 'PUT') {
         expect(request.url.path, '/OnlyFavs/rest/Profile/UpdateAccess');
-        if (failNextSave) {
-          failNextSave = false;
-          return jsonResponse({
-            'Message': 'Não foi possível guardar agora.',
-          }, 503);
-        }
+        saveRequests++;
+        if (saveRequests == 1) return firstSave.future;
         final payload = jsonDecode(request.body) as Map<String, dynamic>;
         updates.add(payload);
         savedProfile['IsPublic'] = payload['IsPublic'];
@@ -225,6 +229,13 @@ void main() {
     await tester.ensureVisible(save);
     await tester.pumpAndSettle();
     await tester.tap(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(saveRequests, 1);
+    firstSave.complete(
+      jsonResponse({'Message': 'Não foi possível guardar agora.'}, 503),
+    );
     await tester.pumpAndSettle();
     expect(
       find.text('Não foi possível guardar agora.').hitTestable(),
@@ -540,18 +551,30 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     const photo =
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4yikCAALZAQOelIxcAAAAAElFTkSuQmCC';
-    const commentDate = '2026-12-02T15:18:00Z';
+    const banner =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgFH0KAAEuAQT73RiFAAAAAElFTkSuQmCC';
+    final now = DateTime.now().toUtc();
+    final commentDate = now.subtract(const Duration(minutes: 6, seconds: 30));
+    final postDate = now.subtract(const Duration(days: 24));
     final profiles = testProfileService(
       (_) async => jsonResponse({
-        'ProfileInfo': {...testProfile, 'IsPublic': false},
+        'ProfileInfo': {
+          ...testProfile,
+          'IsPublic': false,
+          'PostPrice': 3.99,
+          'Avatar': photo,
+          'Banner': banner,
+        },
         'PostOutput': [
           {
             'PostQuery': {
               'Id': 3,
               'IsVisible': true,
+              'IsAvailableToPurchase': true,
               'Description': 'Uma vista da Serra da Estrela.',
               'ProfilePicture': photo,
               'AccountName': 'Leonor Silva',
+              'CreatedOn': postDate.toIso8601String(),
             },
             'Attachments': [
               {'PostId': 3, 'Content': photo},
@@ -562,7 +585,7 @@ void main() {
                 'PostId': 3,
                 'Name': 'Ana Martins',
                 'Content': 'Que vista incrível!',
-                'CreatedOn': commentDate,
+                'CreatedOn': commentDate.toIso8601String(),
               },
               {
                 'PostId': 3,
@@ -628,26 +651,43 @@ void main() {
     final description = find.text('Uma vista da Serra da Estrela.');
     final gallery = find.byType(PageView).first;
     final reserved = find.byType(ReservedPostContent);
+    final reservedLabel = find.text('Conteúdo reservado');
     final reservedDescription = find.text('Descrição reservada.');
-    expect(find.text('Conteúdo reservado'), findsOneWidget);
+    final buyButtons = find.widgetWithText(
+      ElevatedButton,
+      'Comprar post - 3,99 €',
+    );
+    final blur = find.descendant(
+      of: reserved,
+      matching: find.byType(ImageFiltered),
+    );
+    final background = find.descendant(of: blur, matching: find.byType(Image));
+    expect(reservedLabel, findsOneWidget);
+    expect(find.descendant(of: reserved, matching: buyButtons), findsOneWidget);
+    expect(
+      (tester.widget<Image>(background).image as MemoryImage).bytes,
+      base64Decode(banner),
+    );
+    expect(
+      tester.getTopLeft(buyButtons).dy,
+      greaterThan(tester.getBottomLeft(reservedLabel).dy),
+    );
+    expect(
+      tester.getBottomLeft(buyButtons).dy,
+      lessThan(tester.getBottomLeft(reserved).dy),
+    );
+    expect(tester.widget<ElevatedButton>(buyButtons).onPressed, isNull);
     expect(reservedDescription, findsOneWidget);
     expect(find.text('Autora do post reservado'), findsOneWidget);
     expect(find.byType(PageView), findsNWidgets(2));
     expect(find.byType(Divider), findsNothing);
-    expect(
-      tester
-          .widget<ColoredBox>(
-            find.descendant(of: reserved, matching: find.byType(ColoredBox)),
-          )
-          .color,
-      Colors.black,
-    );
     expect(find.text('5'), findsOneWidget);
     expect(
       tester.widget<Icon>(find.byIcon(FluentIcons.heart_24_filled)).color,
       AppTheme.primaryRed,
     );
     expect(find.text('Leonor Silva'), findsOneWidget);
+    expect(find.text('há 3 semanas'), findsOneWidget);
     expect(
       tester.getTopLeft(description).dy,
       greaterThan(tester.getBottomLeft(gallery).dy),
@@ -695,17 +735,22 @@ void main() {
     await tester.tap(comments);
     await tester.pumpAndSettle();
     expect(find.text('Comentários'), findsOneWidget);
+    expect(find.text('Leonor Silva'), findsOneWidget);
+    expect(description, findsOneWidget);
+    expect(find.byType(PageView), findsOneWidget);
+    expect(
+      find.descendant(of: gallery, matching: find.byType(Image)),
+      findsWidgets,
+    );
+    expect(commentButtons, findsNothing);
     expect(find.text('2 comentários'), findsOneWidget);
     expect(find.text('Ana Martins'), findsOneWidget);
     expect(find.text('João Silva'), findsOneWidget);
-    expect(find.byType(Image), findsNothing);
-    final date = MaterialLocalizations.of(
-      tester.element(find.text('Comentários')),
-    ).formatCompactDate(DateTime.parse(commentDate).toLocal());
-    expect(find.text(date), findsOneWidget);
+    expect(find.text('há 6 minutos'), findsOneWidget);
 
     final firstComment = tester.getTopLeft(find.text('Que vista incrível!'));
     final secondComment = tester.getTopLeft(find.text('Vale muito a pena.'));
+    expect(firstComment.dy, greaterThan(tester.getBottomLeft(description).dy));
     expect(secondComment.dx, firstComment.dx);
     expect(secondComment.dy, greaterThan(firstComment.dy));
     expect(find.text('Comentário do post reservado.'), findsNothing);
@@ -722,6 +767,14 @@ void main() {
     await tester.ensureVisible(reservedComments);
     await tester.tap(reservedComments);
     await tester.pumpAndSettle();
+    expect(reservedDescription, findsOneWidget);
+    expect(reserved, findsOneWidget);
+    expect(
+      (tester.widget<Image>(background).image as MemoryImage).bytes,
+      base64Decode(banner),
+    );
+    expect(find.descendant(of: reserved, matching: buyButtons), findsOneWidget);
+    expect(find.byType(PageView), findsNothing);
     expect(find.text('Comentário do post reservado.'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -737,17 +790,371 @@ void main() {
     final emptyMessage = find.text(
       'Ainda não há comentários, sê o primeiro a comentar.',
     );
+    expect(find.text('Outra publicação.'), findsOneWidget);
     expect(emptyMessage, findsOneWidget);
     expect(find.text('Que vista incrível!'), findsNothing);
-
-    final input = find.byType(TextField);
-    await tester.enterText(input, 'Ótima publicação!');
-    await tester.tap(find.byIcon(FluentIcons.arrow_up_24_regular));
-    await tester.pump();
-    expect(find.text('Ótima publicação!'), findsOneWidget);
-    expect(emptyMessage, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('conteúdo reservado usa a foto ou o fundo preto sem banner', (
+    tester,
+  ) async {
+    const avatar =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4yikCAALZAQOelIxcAAAAAElFTkSuQmCC';
+    Future<void> showReserved(String? profilePhoto) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReservedPostContent(
+              profile: UserProfile.fromJson({
+                ...testProfile,
+                'Avatar': profilePhoto,
+              }),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await showReserved(avatar);
+    final background = find.descendant(
+      of: find.byType(ImageFiltered),
+      matching: find.byType(Image),
+    );
+    expect(
+      (tester.widget<Image>(background).image as MemoryImage).bytes,
+      base64Decode(avatar),
+    );
+
+    await showReserved(null);
+    expect(find.byType(ImageFiltered), findsNothing);
+    final reserved = find.byType(ReservedPostContent);
+    final backgroundColor = find.descendant(
+      of: reserved,
+      matching: find.byType(ColoredBox),
+    );
+    expect(tester.widget<ColoredBox>(backgroundColor).color, Colors.black);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('galeria adapta a altura à foto e mostra retratos inteiros', (
+    tester,
+  ) async {
+    const portrait =
+        'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAKCAIAAAAGpYjXAAAAEUlEQVR4nGPgaDiDFTEMdwkAp/dqQUWPiEcAAAAASUVORK5CYII=';
+    const tallPortrait =
+        'iVBORw0KGgoAAAANSUhEUgAAAAkAAAAQCAIAAABLKsIUAAAAE0lEQVR4nGPgaDiDCzGMyg16OQD1Or9Baa5aWgAAAABJRU5ErkJggg==';
+    const landscape =
+        'iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAAAFElEQVR4nGPgaDhDEmIY1TAoNAAAV7W/QTpC570AAAAASUVORK5CYII=';
+    final post = ProfilePost.readOutput([
+      {
+        'PostQuery': {'Id': 3, 'IsVisible': true},
+        'Attachments': [
+          for (final photo in [portrait, tallPortrait, landscape])
+            {'Content': photo},
+        ],
+      },
+    ]).single;
+    final ratios = await tester.runAsync(
+      () =>
+          Future.wait(post.attachments.map((photo) => photo.imageAspectRatio)),
+    );
+    expect(ratios, [4 / 5, 9 / 16, 16 / 9]);
+
+    final posts = PostService();
+    addTearDown(posts.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: 300,
+              child: ProfilePostCard(
+                post: post,
+                profile: UserProfile.fromJson(testProfile),
+                sessionUserId: 42,
+                postService: posts,
+                isActive: false,
+                onLikePressed: null,
+                onCommentsPressed: null,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final gallery = find.byType(PageView);
+    final image = find.descendant(of: gallery, matching: find.byType(Image));
+    expect(tester.getSize(gallery), const Size(300, 375));
+    expect(tester.widget<Image>(image).fit, BoxFit.contain);
+
+    await tester.drag(gallery, const Offset(-290, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 3'), findsOneWidget);
+    expect(tester.getSize(gallery), const Size(300, 400));
+    expect(tester.widget<Image>(image).fit, BoxFit.contain);
+
+    await tester.drag(gallery, const Offset(-290, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('3 / 3'), findsOneWidget);
+    expect(tester.getSize(gallery), const Size(300, 168.75));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('comentário bloqueia envios repetidos e atualiza o post', (
+    tester,
+  ) async {
+    const postId = 1234567891234567;
+    const comment = 'Ótima publicação! & mais 😊';
+    var profileLoads = 0;
+    var saved = false;
+    final profiles = testProfileService((request) async {
+      expect(request.url.queryParameters, {'Id': '7', 'SessionUserId': '42'});
+      profileLoads++;
+      return jsonResponse({
+        'ProfileInfo': testProfile,
+        'PostOutput': [
+          {
+            'PostQuery': {
+              'Id': postId,
+              'IsVisible': true,
+              'Description': 'O post da Maria.',
+            },
+            'Comments': [
+              if (saved)
+                {'PostId': postId, 'Name': 'Tomás', 'Content': comment},
+            ],
+          },
+        ],
+      });
+    });
+    final firstResponse = Completer<http.Response>();
+    final requests = <http.Request>[];
+    final posts = PostService(
+      apiClient: ApiClient(
+        client: MockClient((request) async {
+          requests.add(request);
+          if (requests.length == 1) return firstResponse.future;
+          saved = true;
+          return jsonResponse({'Success': true});
+        }),
+      ),
+    );
+    addTearDown(profiles.dispose);
+    addTearDown(posts.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfileScreen(
+            userId: 7,
+            sessionUserId: 42,
+            profileService: profiles,
+            postService: posts,
+            onTabSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final comments = find.widgetWithIcon(
+      TextButton,
+      FluentIcons.comment_24_regular,
+    );
+    await tester.ensureVisible(comments);
+    await tester.tap(comments);
+    await tester.pumpAndSettle();
+    final input = find.byType(TextField);
+    final send = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Enviar comentário',
+    );
+    await tester.enterText(input, '   ');
+    await tester.pump();
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    expect(requests, isEmpty);
+
+    await tester.enterText(input, ' $comment ');
+    await tester.pump();
+    await tester.tap(send);
+    await tester.tap(send);
+    await tester.pump();
+    expect(tester.widget<IconButton>(send).onPressed, isNull);
+    expect(find.byIcon(FluentIcons.arrow_up_24_regular), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(requests, hasLength(1));
+    expect(profileLoads, 1);
+
+    firstResponse.complete(
+      jsonResponse({'Success': false, 'Message': 'Comentário recusado.'}),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Comentário recusado.'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller?.text, ' $comment ');
+    expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+    expect(profileLoads, 1);
+
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('Comentários'), findsNothing);
+    expect(find.text('O post da Maria.'), findsOneWidget);
+    expect(find.text('Comentário publicado.'), findsOneWidget);
+    expect(
+      find.descendant(of: comments, matching: find.text('1')),
+      findsOneWidget,
+    );
+    expect(profileLoads, 2);
+    expect(requests, hasLength(2));
+    for (final request in requests) {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/OnlyFavs/rest/Posts/Comment');
+      expect(request.url.queryParameters, {
+        'SessionUserId': '42',
+        'PostId': '$postId',
+        'Comment': comment,
+      });
+      expect(request.body, isEmpty);
+    }
+
+    await tester.ensureVisible(comments);
+    await tester.tap(comments);
+    await tester.pumpAndSettle();
+    expect(find.text('1 comentário'), findsOneWidget);
+    expect(find.text(comment), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller?.text, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'regista cinco segundos de visualização no perfil e nos comentários',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 460);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const postId = 1234567891234567;
+      const description = 'Publicação da Leonor.';
+      final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
+      final profiles = testProfileService((request) async {
+        expect(request.url.queryParameters, {'Id': '42', 'SessionUserId': '7'});
+        return jsonResponse({
+          'ProfileInfo': {...testProfile, 'Id': 42},
+          'PostOutput': [
+            {
+              'PostQuery': {
+                'Id': 1,
+                'IsVisible': false,
+                'Description': 'Publicação reservada.',
+              },
+            },
+            {
+              'PostQuery': {
+                'Id': postId,
+                'IsVisible': true,
+                'Description': description,
+              },
+            },
+          ],
+        });
+      });
+      final views = <http.Request>[];
+      final posts = PostService(
+        apiClient: ApiClient(
+          client: MockClient((request) async {
+            views.add(request);
+            return jsonResponse({'Success': views.length == 1});
+          }),
+        ),
+      );
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        auth.dispose();
+        profiles.dispose();
+        posts.dispose();
+      });
+      await tester.pumpWidget(
+        OnlyFavsApp(
+          authService: auth,
+          profileService: profiles,
+          postService: posts,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Abrir perfil partilhado'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextFormField),
+        ProfileService.shareLink(42).toString(),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Abrir'));
+      await tester.pumpAndSettle();
+      expect(find.text('Perfil do criador'), findsOneWidget);
+
+      final post = find.widgetWithText(ProfilePostCard, description);
+      final reserved = find.byType(ReservedPostContent);
+      await tester.ensureVisible(reserved);
+      await tester.pump();
+      expect(find.text(description).hitTestable(), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+      expect(views, isEmpty);
+
+      await tester.ensureVisible(post);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.ensureVisible(reserved);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 6));
+      expect(views, isEmpty);
+
+      await tester.ensureVisible(post);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(views, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(views, hasLength(1));
+      await tester.pump(const Duration(seconds: 6));
+      expect(views, hasLength(1));
+
+      await tester.tap(
+        find.descendant(
+          of: post,
+          matching: find.widgetWithIcon(
+            TextButton,
+            FluentIcons.comment_24_regular,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Comentários'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      final lifecycle =
+          tester.binding.lifecycleState ?? AppLifecycleState.resumed;
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(lifecycle),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump(const Duration(seconds: 6));
+      expect(views, hasLength(1));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(views, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(views, hasLength(2));
+      expect(find.byType(SnackBar), findsNothing);
+      for (final request in views) {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/OnlyFavs/rest/Posts/Seen');
+        expect(request.url.queryParameters, {
+          'SessionUserId': '7',
+          'PostId': '$postId',
+        });
+        expect(request.body, isEmpty);
+      }
+    },
+  );
 
   testWidgets('gosto usa a contagem confirmada e mostra apenas os erros', (
     tester,
@@ -814,8 +1221,10 @@ void main() {
     expect(find.descendant(of: like, matching: find.text('4')), findsOneWidget);
     await tester.ensureVisible(like);
     await tester.tap(like);
+    await tester.tap(like);
     await tester.pump();
     expect(tester.widget<TextButton>(like).onPressed, isNull);
+    expect(requests, hasLength(1));
     expect(find.descendant(of: like, matching: find.text('4')), findsOneWidget);
     firstResponse.complete(
       jsonResponse({

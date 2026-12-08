@@ -39,6 +39,7 @@ dependencies:
   path_provider: ^2.1.6
   video_player: ^2.11.1
   fluentui_system_icons: ^1.1.273
+  visibility_detector: ^0.4.0+2
 
 dev_dependencies:
   flutter_test:
