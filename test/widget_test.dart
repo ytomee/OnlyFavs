@@ -87,8 +87,17 @@ void main() {
     await tester.pumpAndSettle();
     final navigator = tester.state<NavigatorState>(find.byType(Navigator));
     expect(navigator.canPop(), isFalse);
+    expect(find.text('Sair da conta'), findsNothing);
+    expect(find.text('Abrir perfil partilhado'), findsNothing);
+    expect(find.byTooltip('Menu do perfil'), findsNothing);
 
-    await tester.tap(find.text('Sair da conta'));
+    await tester.tap(find.text('Perfil'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Menu do perfil'));
+    await tester.pumpAndSettle();
+    expect(find.text('Acessos'), findsOneWidget);
+    expect(find.text('Ler QR Code'), findsOneWidget);
+    await tester.tap(find.text('Sair'));
     await tester.pumpAndSettle();
     expect(requests, 1);
     expect(find.byType(WelcomeScreen), findsOneWidget);

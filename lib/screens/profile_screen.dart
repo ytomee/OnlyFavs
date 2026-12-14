@@ -9,9 +9,12 @@ import '../theme/app_theme.dart';
 import '../widgets/access_settings_dialog.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/profile_avatar.dart';
+import '../widgets/profile_banner.dart';
 import '../widgets/profile_post_card.dart';
+import '../widgets/reserved_post_content.dart';
 import 'edit_profile_screen.dart';
 import 'post_comments_screen.dart';
+import 'purchase_screen.dart';
 import 'share_profile_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -143,7 +146,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _openComments(ProfilePost post, UserProfile profile) async {
     final userId = widget.userId;
     final sessionUserId = widget.sessionUserId;
-    final sent = await Navigator.push<bool>(
+    final result = await Navigator.push<PostCommentsResult>(
       context,
       MaterialPageRoute(
         builder: (_) => PostCommentsScreen(
@@ -156,12 +159,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (!mounted ||
-        sent != true ||
+        result == null ||
         widget.userId != userId ||
         widget.sessionUserId != sessionUserId) {
       return;
     }
-    await _refreshAfterSave('Comentário publicado.');
+    if (result == PostCommentsResult.commentSent) {
+      await _refreshAfterSave('Comentário publicado.');
+    } else {
+      await _loadProfile();
+    }
+  }
+
+  Future<void> _subscribe(UserProfile profile, num amount) async {
+    final sessionUserId = widget.sessionUserId;
+    final purchased = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PurchaseScreen.subscription(
+          profile: profile,
+          amount: amount,
+          sessionUserId: sessionUserId,
+        ),
+      ),
+    );
+    if (mounted &&
+        purchased == true &&
+        widget.userId == profile.id &&
+        widget.sessionUserId == sessionUserId) {
+      await _loadProfile();
+    }
   }
 
   void _togglePostLike(ProfilePost post) {
@@ -229,12 +256,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
     }
     final profile = _profile!;
-    final banner = profile.banner;
-    final fallbackBanner = Image.asset(
-      'assets/images/banner.jpg',
-      width: double.infinity,
-      fit: BoxFit.cover,
-    );
     final isOwner = _isOwnProfile;
     final isReserved = !isOwner && !profile.isPublic;
     final countStyle = TextStyle(fontSize: isOwner ? null : 12);
@@ -261,19 +282,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(20),
-                child: AspectRatio(
-                  aspectRatio: 3,
-                  child: banner == null
-                      ? fallbackBanner
-                      : Image.memory(
-                          banner,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => fallbackBanner,
-                        ),
-                ),
-              ),
+              ProfileBanner(image: profile.banner),
               SizedBox(height: isOwner ? 24 : 16),
               Row(
                 children: [
@@ -395,9 +404,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: const Text('Configurar acesso e preços'),
                 ),
               ],
-              if (isReserved) ...[
+              if (isReserved && !profile.isSubscribed) ...[
                 const SizedBox(height: 14),
-                _SubscriptionOffer(monthlyPrice: profile.monthlyPrice),
+                _SubscriptionOffer(
+                  profile: profile,
+                  onSubscribe: (amount) => _subscribe(profile, amount),
+                ),
               ],
               const SizedBox(height: 20),
               Text(
@@ -426,6 +438,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ? null
                         : () => _togglePostLike(post),
                     onCommentsPressed: () => _openComments(post, profile),
+                    onPurchased: _loadProfile,
                   ),
                 ]
               else if (isReserved && profile.publicationCount > 0)
@@ -466,16 +479,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
 }
 
 class _SubscriptionOffer extends StatelessWidget {
-  final num? monthlyPrice;
+  final UserProfile profile;
+  final ValueChanged<num> onSubscribe;
 
-  const _SubscriptionOffer({required this.monthlyPrice});
+  const _SubscriptionOffer({
+    required this.profile,
+    required this.onSubscribe,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final price = monthlyPrice;
-    final amount = price != null && price.isFinite && price >= 0.01
-        ? '${price.toStringAsFixed(2).replaceAll('.', ',')} €'
-        : null;
+    final price = profile.monthlyPrice;
+    final hasOffer = price != null && price.isFinite && price >= 0.01;
+    final amount = hasOffer ? formatPurchaseAmount(price) : '';
 
     return Container(
       width: double.infinity,
@@ -484,7 +500,7 @@ class _SubscriptionOffer extends StatelessWidget {
         color: AppTheme.lightRed,
         borderRadius: BorderRadius.circular(18),
       ),
-      child: amount == null
+      child: !hasOffer
           ? const Text(
               'A subscrição ainda não está disponível para este perfil.',
             )
@@ -514,17 +530,7 @@ class _SubscriptionOffer extends StatelessWidget {
                 const SizedBox(height: 10),
                 PrimaryButton(
                   text: 'Subscrever por $amount',
-                  onPressed: () {
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'As subscrições ainda não estão disponíveis.',
-                          ),
-                        ),
-                      );
-                  },
+                  onPressed: () => onSubscribe(price),
                 ),
               ],
             ),

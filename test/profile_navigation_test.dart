@@ -8,22 +8,85 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:onlyfavs/main.dart';
 import 'package:onlyfavs/models/profile_post.dart';
 import 'package:onlyfavs/models/user_profile.dart';
 import 'package:onlyfavs/screens/profile_screen.dart';
+import 'package:onlyfavs/screens/purchase_screen.dart';
 import 'package:onlyfavs/screens/share_profile_screen.dart';
 import 'package:onlyfavs/services/api_client.dart';
 import 'package:onlyfavs/services/auth_service.dart';
 import 'package:onlyfavs/services/post_service.dart';
 import 'package:onlyfavs/services/profile_service.dart';
 import 'package:onlyfavs/theme/app_theme.dart';
+import 'package:onlyfavs/widgets/profile_avatar.dart';
+import 'package:onlyfavs/widgets/profile_banner.dart';
 import 'package:onlyfavs/widgets/profile_post_card.dart';
+import 'package:onlyfavs/widgets/reserved_post_content.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:visibility_detector/visibility_detector.dart';
 
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
+
+class _TestQrCamera extends MobileScannerPlatform {
+  final captures = StreamController<BarcodeCapture?>.broadcast();
+
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => captures.stream;
+
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+
+  @override
+  Widget buildCameraView() => const SizedBox.expand();
+
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions options) async {
+    expect(options.formats, [BarcodeFormat.qrCode]);
+    return const MobileScannerViewAttributes(
+      cameraDirection: CameraFacing.back,
+      currentTorchMode: TorchState.off,
+      size: Size(360, 640),
+    );
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
+
+  void scan(String value) => captures.add(
+    BarcodeCapture(barcodes: [
+      Barcode(format: BarcodeFormat.qrCode, rawValue: value),
+    ]),
+  );
+}
+
+_TestQrCamera _mockQrCamera() {
+  final previous = MobileScannerPlatform.instance;
+  final camera = _TestQrCamera();
+  MobileScannerPlatform.instance = camera;
+  addTearDown(() async {
+    MobileScannerPlatform.instance = previous;
+    await camera.captures.close();
+  });
+  return camera;
+}
+
+Future<void> _openQrScanner(WidgetTester tester) async {
+  await tester.tap(find.text('Perfil'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('Menu do perfil'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Ler QR Code'));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   setUp(() {
@@ -356,7 +419,7 @@ void main() {
     },
   );
 
-  testWidgets('ligação partilhada abre o perfil protegido como visitante', (
+  testWidgets('QR da app abre o perfil protegido como visitante', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -364,10 +427,13 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
+    final camera = _mockQrCamera();
     final requestedIds = <int>[];
+    var isSubscribed = false;
     final profiles = testProfileService((request) async {
       final id = int.parse(request.url.queryParameters['Id']!);
       expect(request.url.queryParameters['SessionUserId'], '7');
+      if (id == 7) return jsonResponse({'ProfileInfo': testProfile});
       requestedIds.add(id);
       return jsonResponse({
         'ProfileInfo': {
@@ -376,7 +442,10 @@ void main() {
           'Name': 'Leonor Silva',
           'Username': 'leonor.cria',
           'IsPublic': false,
-          if (id == 42) 'MonthlyPrice': 12.5,
+          if (id == 42) ...{
+            'MonthlyPrice': 12.5,
+            'IsSubscribed': isSubscribed,
+          },
         },
       });
     });
@@ -390,28 +459,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final openShared = find.text('Abrir perfil partilhado');
-    final open = find.widgetWithText(FilledButton, 'Abrir');
-    final linkField = find.byType(TextFormField);
-    await tester.tap(openShared);
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      linkField,
+    await _openQrScanner(tester);
+    for (final invalid in [
       'https://exemplo.com/SharedProfile?Id=42',
-    );
-    await tester.tap(open);
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Introduz uma ligação de perfil do OnlyFavs.'),
-      findsOneWidget,
-    );
-    expect(requestedIds, isEmpty);
+      '${ProfileService.shareLink(42)}&Id=43',
+      '${ProfileService.shareLink(42)}&next=https://exemplo.com',
+      '${ProfileService.shareLink(42)}#section',
+    ]) {
+      camera.scan(invalid);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Usa um código QR de partilha de perfil do OnlyFavs.'),
+        findsOneWidget,
+      );
+      expect(requestedIds, isEmpty);
+    }
 
-    await tester.enterText(linkField, ProfileService.shareLink(42).toString());
-    await tester.tap(open);
+    camera.scan(ProfileService.shareLink(42).toString());
     await tester.pumpAndSettle();
     expect(requestedIds, [42]);
     expect(find.text('Perfil do criador'), findsOneWidget);
+    expect(find.byTooltip('Menu do perfil'), findsNothing);
     expect(find.text('Leonor Silva'), findsOneWidget);
     expect(
       find.byWidgetPredicate(
@@ -438,20 +506,34 @@ void main() {
     await tester.ensureVisible(subscribe);
     await tester.tap(subscribe);
     await tester.pumpAndSettle();
-    expect(
-      find.text('As subscrições ainda não estão disponíveis.'),
-      findsOneWidget,
-    );
+    expect(find.text('Comprar subscrição'), findsOneWidget);
+    expect(find.text('Leonor Silva'), findsOneWidget);
+    expect(find.byType(ProfileBanner), findsOneWidget);
+    expect(find.byType(ProfileAvatar), findsOneWidget);
+    expect(find.text('12,50 €'), findsOneWidget);
+    expect(find.text('Número do cartão de teste'), findsOneWidget);
+    final pay = find.widgetWithText(ElevatedButton, 'Realizar pagamento');
+    await tester.ensureVisible(pay);
+    expect(tester.widget<ElevatedButton>(pay).onPressed, isNotNull);
+    final checkout = tester.widget<PurchaseScreen>(find.byType(PurchaseScreen));
+    expect(checkout.sessionUserId, 7);
+    expect(checkout.profile.id, 42);
+    expect(checkout.postId, isNull);
+    expect(checkout.amount, 12.5);
+    expect(requestedIds, [42]);
 
-    final navbar = find.byType(BottomNavigationBar);
-    await tester.tap(find.descendant(of: navbar, matching: find.text('Feed')));
+    isSubscribed = true;
+    Navigator.of(tester.element(find.byType(PurchaseScreen))).pop(true);
     await tester.pumpAndSettle();
-    await tester.tap(openShared);
+    expect(requestedIds, [42, 42]);
+    expect(find.text('Perfil do criador'), findsOneWidget);
+    expect(subscribe, findsNothing);
+    expect(find.text('12,50 €'), findsNothing);
+
+    await _openQrScanner(tester);
+    camera.scan(ProfileService.shareLink(43).toString());
     await tester.pumpAndSettle();
-    await tester.enterText(linkField, ProfileService.shareLink(43).toString());
-    await tester.tap(open);
-    await tester.pumpAndSettle();
-    expect(requestedIds, [42, 43]);
+    expect(requestedIds, [42, 42, 43]);
     expect(find.text('Conteúdo reservado'), findsOneWidget);
     expect(find.textContaining('Subscrever por'), findsNothing);
     expect(
@@ -583,9 +665,10 @@ void main() {
             'Comments': [
               {
                 'PostId': 3,
-                'Name': 'Ana Martins',
+                'Name': 'Leonor Silva',
                 'Content': 'Que vista incrível!',
                 'CreatedOn': commentDate.toIso8601String(),
+                'IsAuthor': true,
               },
               {
                 'PostId': 3,
@@ -652,6 +735,7 @@ void main() {
     final gallery = find.byType(PageView).first;
     final reserved = find.byType(ReservedPostContent);
     final reservedLabel = find.text('Conteúdo reservado');
+    final lock = find.byIcon(FluentIcons.lock_closed_24_regular);
     final reservedDescription = find.text('Descrição reservada.');
     final buyButtons = find.widgetWithText(
       ElevatedButton,
@@ -663,10 +747,15 @@ void main() {
     );
     final background = find.descendant(of: blur, matching: find.byType(Image));
     expect(reservedLabel, findsOneWidget);
+    expect(find.descendant(of: reserved, matching: lock), findsOneWidget);
     expect(find.descendant(of: reserved, matching: buyButtons), findsOneWidget);
     expect(
       (tester.widget<Image>(background).image as MemoryImage).bytes,
       base64Decode(banner),
+    );
+    expect(
+      tester.getBottomLeft(lock).dy,
+      lessThan(tester.getTopLeft(reservedLabel).dy),
     );
     expect(
       tester.getTopLeft(buyButtons).dy,
@@ -676,7 +765,6 @@ void main() {
       tester.getBottomLeft(buyButtons).dy,
       lessThan(tester.getBottomLeft(reserved).dy),
     );
-    expect(tester.widget<ElevatedButton>(buyButtons).onPressed, isNull);
     expect(reservedDescription, findsOneWidget);
     expect(find.text('Autora do post reservado'), findsOneWidget);
     expect(find.byType(PageView), findsNWidgets(2));
@@ -705,6 +793,36 @@ void main() {
     expect(counterBounds.right, lessThan(mediaBounds.right));
     expect(tester.widget<Text>(counter).style?.color, Colors.white);
     expect(find.text('1 / 1'), findsNothing);
+
+    await tester.ensureVisible(buyButtons);
+    await tester.tap(buyButtons);
+    await tester.pumpAndSettle();
+    expect(find.text('Comprar post'), findsOneWidget);
+    expect(reserved, findsOneWidget);
+    expect(lock, findsOneWidget);
+    expect(buyButtons, findsNothing);
+    expect(
+      find.text('Acesso a esta publicação durante 1 mês.'),
+      findsOneWidget,
+    );
+    expect(find.text('3,99 €'), findsOneWidget);
+    expect(find.byType(TextFormField), findsNWidgets(4));
+    expect(find.byType(EditableText), findsNWidgets(4));
+    expect(
+      tester.widgetList<EditableText>(find.byType(EditableText)).map(
+        (field) => field.controller.text,
+      ),
+      everyElement(isEmpty),
+    );
+    final pay = find.widgetWithText(ElevatedButton, 'Realizar pagamento');
+    await tester.ensureVisible(pay);
+    expect(tester.widget<ElevatedButton>(pay).onPressed, isNotNull);
+    final checkout = tester.widget<PurchaseScreen>(find.byType(PurchaseScreen));
+    expect(checkout.sessionUserId, 42);
+    expect(checkout.postId, 2);
+    expect(checkout.amount, 3.99);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(gallery);
     await tester.drag(gallery, const Offset(-320, 0));
@@ -735,7 +853,7 @@ void main() {
     await tester.tap(comments);
     await tester.pumpAndSettle();
     expect(find.text('Comentários'), findsOneWidget);
-    expect(find.text('Leonor Silva'), findsOneWidget);
+    expect(find.text('Leonor Silva'), findsNWidgets(2));
     expect(description, findsOneWidget);
     expect(find.byType(PageView), findsOneWidget);
     expect(
@@ -744,9 +862,29 @@ void main() {
     );
     expect(commentButtons, findsNothing);
     expect(find.text('2 comentários'), findsOneWidget);
-    expect(find.text('Ana Martins'), findsOneWidget);
     expect(find.text('João Silva'), findsOneWidget);
     expect(find.text('há 6 minutos'), findsOneWidget);
+    final tag = find.text('Autor');
+    final authorHeader = find.ancestor(of: tag, matching: find.byType(Wrap));
+    expect(tag, findsOneWidget);
+    expect(
+      find.descendant(of: authorHeader, matching: find.text('Leonor Silva')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: authorHeader, matching: find.text('há 6 minutos')),
+      findsOneWidget,
+    );
+    final authorTile = find.ancestor(
+      of: find.text('Que vista incrível!'),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color == AppTheme.lightRed,
+      ),
+    );
+    expect(authorTile, findsOneWidget);
 
     final firstComment = tester.getTopLeft(find.text('Que vista incrível!'));
     final secondComment = tester.getTopLeft(find.text('Vale muito a pena.'));
@@ -1038,7 +1176,11 @@ void main() {
       const postId = 1234567891234567;
       const description = 'Publicação da Leonor.';
       final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
+      final camera = _mockQrCamera();
       final profiles = testProfileService((request) async {
+        if (request.url.queryParameters['Id'] == '7') {
+          return jsonResponse({'ProfileInfo': testProfile});
+        }
         expect(request.url.queryParameters, {'Id': '42', 'SessionUserId': '7'});
         return jsonResponse({
           'ProfileInfo': {...testProfile, 'Id': 42},
@@ -1083,13 +1225,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Abrir perfil partilhado'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byType(TextFormField),
-        ProfileService.shareLink(42).toString(),
-      );
-      await tester.tap(find.widgetWithText(FilledButton, 'Abrir'));
+      await _openQrScanner(tester);
+      camera.scan(ProfileService.shareLink(42).toString());
       await tester.pumpAndSettle();
       expect(find.text('Perfil do criador'), findsOneWidget);
 

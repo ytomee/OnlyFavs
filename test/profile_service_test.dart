@@ -18,7 +18,12 @@ void main() {
       expect(request.url.queryParameters, {'Id': '7', 'SessionUserId': '42'});
       expect(request.body, isEmpty);
       return jsonResponse({
-        'ProfileInfo': {...testProfile, 'Avatar': 'AQID', 'Banner': 'BAUG'},
+        'ProfileInfo': {
+          ...testProfile,
+          'Avatar': 'AQID',
+          'Banner': 'BAUG',
+          'IsSubscribed': true,
+        },
         'PostOutput': [
           {
             'PostQuery': {
@@ -57,6 +62,7 @@ void main() {
     expect(profile.username, 'maria');
     expect(profile.biography, testProfile['Biography']);
     expect(profile.isPublic, isTrue);
+    expect(profile.isSubscribed, isTrue);
     expect(profile.publicationCount, 32);
     expect(profile.photoCount, 18);
     expect(profile.videoCount, 9);
@@ -240,6 +246,7 @@ void main() {
     expect(profile.id, 10);
     expect(profile.biography, isEmpty);
     expect(profile.isPublic, isFalse);
+    expect(profile.isSubscribed, isFalse);
     expect(profile.publicationCount, 3);
     expect(profile.photoCount, 2);
     expect(profile.videoCount, 1);

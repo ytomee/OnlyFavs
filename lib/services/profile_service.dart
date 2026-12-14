@@ -22,14 +22,16 @@ class ProfileService {
     if (uri == null ||
         uri.scheme != sharedProfile.scheme ||
         uri.authority != sharedProfile.authority ||
-        uri.path != sharedProfile.path) {
+        uri.path != sharedProfile.path ||
+        uri.hasFragment) {
       return null;
     }
     try {
-      final ids = uri.queryParametersAll['Id'];
-      if (ids == null || ids.length != 1) return null;
+      final parameters = uri.queryParametersAll;
+      final ids = parameters['Id'];
+      if (parameters.length != 1 || ids == null || ids.length != 1) return null;
       final id = int.tryParse(ids.single, radix: 10);
-      return id != null && id > 0 ? id : null;
+      return id != null && id > 0 && ids.single == id.toString() ? id : null;
     } on FormatException {
       return null;
     }

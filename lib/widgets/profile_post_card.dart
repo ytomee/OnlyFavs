@@ -1,17 +1,17 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 
 import '../models/profile_post.dart';
 import '../models/user_profile.dart';
 import '../screens/post_video_screen.dart';
+import '../screens/purchase_screen.dart';
 import '../services/post_service.dart';
 import '../theme/app_theme.dart';
 import 'post_view_observer.dart';
 import 'primary_button.dart';
 import 'profile_avatar.dart';
 import 'relative_time_text.dart';
+import 'reserved_post_content.dart';
 
 class ProfilePostCard extends StatelessWidget {
   const ProfilePostCard({
@@ -23,6 +23,7 @@ class ProfilePostCard extends StatelessWidget {
     this.isActive = true,
     required this.onLikePressed,
     required this.onCommentsPressed,
+    this.onPurchased,
   });
 
   const ProfilePostCard.preview({
@@ -31,6 +32,7 @@ class ProfilePostCard extends StatelessWidget {
     required this.profile,
     required this.sessionUserId,
     required this.postService,
+    this.onPurchased,
   }) : isActive = true,
        onLikePressed = null,
        onCommentsPressed = null;
@@ -42,6 +44,7 @@ class ProfilePostCard extends StatelessWidget {
   final bool isActive;
   final VoidCallback? onLikePressed;
   final VoidCallback? onCommentsPressed;
+  final VoidCallback? onPurchased;
 
   @override
   Widget build(BuildContext context) {
@@ -50,6 +53,8 @@ class ProfilePostCard extends StatelessWidget {
     final likesCount = post.likesCount;
     final commentCount = post.comments.length;
     final hasMedia = !post.isVisible || post.attachments.isNotEmpty;
+    final postId = post.id;
+    final price = post.purchasePrice;
     final actionStyle = TextButton.styleFrom(
       foregroundColor: AppTheme.black,
       minimumSize: const Size(48, 48),
@@ -83,7 +88,27 @@ class ProfilePostCard extends StatelessWidget {
           else
             ReservedPostContent(
               profile: profile,
-              purchasePrice: post.purchasePrice,
+              purchaseButton: price == null || postId == null
+                  ? null
+                  : PrimaryButton(
+                      text: 'Comprar post - ${formatPurchaseAmount(price)}',
+                      onPressed: () async {
+                        final purchased = await Navigator.push<bool>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PurchaseScreen.post(
+                              profile: profile,
+                              amount: price,
+                              sessionUserId: sessionUserId,
+                              postId: postId,
+                            ),
+                          ),
+                        );
+                        if (context.mounted && purchased == true) {
+                          onPurchased?.call();
+                        }
+                      },
+                    ),
             ),
           if (post.description.isNotEmpty) const SizedBox(height: 12),
         ],
@@ -130,7 +155,6 @@ class ProfilePostCard extends StatelessWidget {
           ),
       ],
     );
-    final postId = post.id;
     if (!post.isVisible || postId == null) return content;
     return PostViewObserver(
       key: ValueKey((sessionUserId, postId)),
@@ -138,100 +162,6 @@ class ProfilePostCard extends StatelessWidget {
       onViewed: () =>
           postService.markSeen(sessionUserId: sessionUserId, postId: postId),
       child: content,
-    );
-  }
-}
-
-class ReservedPostContent extends StatelessWidget {
-  const ReservedPostContent({
-    super.key,
-    required this.profile,
-    this.purchasePrice,
-  });
-
-  final UserProfile profile;
-  final num? purchasePrice;
-
-  @override
-  Widget build(BuildContext context) {
-    final banner = profile.banner;
-    final avatar = profile.avatar;
-    final price = purchasePrice;
-    const empty = SizedBox.expand();
-    final avatarImage = avatar == null
-        ? empty
-        : Image.memory(
-            avatar,
-            fit: BoxFit.cover,
-            excludeFromSemantics: true,
-            errorBuilder: (_, _, _) => empty,
-          );
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          const AspectRatio(aspectRatio: 3 / 2),
-          const Positioned.fill(child: ColoredBox(color: Colors.black)),
-          if (banner != null || avatar != null) ...[
-            Positioned.fill(
-              child: ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: 24,
-                  sigmaY: 24,
-                  tileMode: TileMode.clamp,
-                ),
-                child: banner == null
-                    ? avatarImage
-                    : Image.memory(
-                        banner,
-                        fit: BoxFit.cover,
-                        excludeFromSemantics: true,
-                        errorBuilder: (_, _, _) => avatarImage,
-                      ),
-              ),
-            ),
-            const Positioned.fill(child: ColoredBox(color: Color(0x99000000))),
-          ],
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 250),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Conteúdo reservado',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (price != null) ...[
-                    const SizedBox(height: 10),
-                    ElevatedButtonTheme(
-                      data: ElevatedButtonThemeData(
-                        style: ElevatedButton.styleFrom(
-                          disabledBackgroundColor: AppTheme.lightRed,
-                          disabledForegroundColor: AppTheme.black,
-                        ),
-                      ),
-                      child: PrimaryButton(
-                        text:
-                            'Comprar post - ${price.toStringAsFixed(2).replaceAll('.', ',')} €',
-                        onPressed: null,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

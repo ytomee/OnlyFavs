@@ -265,3 +265,54 @@ Quando o leitor não tem acesso, devolve só a pré-visualização permitida, se
 O Flutter gera o QR localmente com este URL HTTPS. O mesmo URL é usado no botão de copiar ligação. Os endpoints de conta continuam a ser `POST /Users/Register` e `POST /Users/Login`.
 
 [Documentação REST do OutSystems](https://success.outsystems.com/documentation/11/integration_with_external_systems/rest/expose_rest_apis/expose_a_rest_api/) · [Permissões dos ecrãs](https://success.outsystems.com/documentation/11/user_management/user_roles/validate_end_user_permissions_in_the_application/)
+
+## Os meus acessos
+
+`GET /Purchases/Mine?SessionUserId=42` devolve os acessos da conta autenticada. A app lê `AccessList` e usa `EndsAt` para separar **Ativos** e **Histórico**, mantendo a ordem da resposta.
+
+```json
+{
+  "AccessList": [
+    {
+      "ProfileId": 7,
+      "PostId": 0,
+      "Title": "Subscrição",
+      "AccountName": "Leonor Silva",
+      "AvatarBinary": "",
+      "Amount": 9.99,
+      "EndsAt": "2027-01-09T12:00:00Z"
+    },
+    {
+      "ProfileId": 7,
+      "PostId": 45,
+      "Title": "Bastidores da aventura",
+      "AccountName": "Leonor Silva",
+      "AvatarBinary": "",
+      "Amount": 3.99,
+      "EndsAt": "2026-12-01T12:00:00Z"
+    }
+  ],
+  "APIResponse": {
+    "Success": true,
+    "Message": ""
+  }
+}
+```
+
+| Campo | Tipo e utilização |
+| --- | --- |
+| `ProfileId` | Identificador do perfil do criador. Para compras de publicações, usa a mesma relação entre o post e o autor que usas em `Profile.Get`. Um valor `0` deixa o botão desativado nesse cartão. |
+| `PostId` | Identificador da publicação. Nas subscrições podes omitir o campo ou devolver `0`. |
+| `Title` | Descrição da publicação. Nas subscrições, o cartão mostra «Subscrição». |
+| `AccountName` | Nome da conta do criador, tanto em subscrições como em compras de publicações. O perfil usa o mesmo nome de `User.Name`. |
+| `AvatarBinary` | Conteúdo de `ProfileAvatar.Content` em Base64, nos dois tipos de compra. Usa texto vazio quando o perfil não tiver imagem. |
+| `Amount` | Montante original da compra em euros, como número JSON. |
+| `EndsAt` | Data de fim obrigatória em UTC no formato ISO 8601. Se for posterior à hora atual, o acesso aparece em **Ativos**. A partir dessa data, aparece no **Histórico** como expirado. |
+
+Para uma lista vazia, devolve `{"AccessList":[],"APIResponse":{"Success":true,"Message":""}}`. Em caso de erro, preenche `APIResponse` com `Success: false` e a mensagem para apresentar na app.
+
+A app abre o perfil e encontra a publicação pelo `PostId` em `Profile.Get → PostOutput`. A publicação comprada deve constar dessa resposta com `IsVisible: true` durante a validade. Um acesso expirado pode apresentar a ação de renovação se a API incluir o preço atual em `RenewalAmount`. A renovação usa `POST /Purchases/Confirm` com esse preço, a sessão e o identificador do destino.
+
+### Identificar os comentários do autor
+
+Acrescenta o booleano `IsAuthor` a cada elemento de `Profile.Get → PostOutput[].Comments[]`. Calcula-o comparando o identificador do autor do comentário com o identificador do autor da publicação. Quando o valor é `true`, a app mostra a etiqueta **Autor** após o nome e a data relativa e aplica o fundo vermelho-claro.

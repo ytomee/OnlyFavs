@@ -169,17 +169,20 @@ class PostComment {
   final String name;
   final String content;
   final DateTime? createdOn;
+  final bool isAuthor;
 
   const PostComment._({
     required this.name,
     required this.content,
     required this.createdOn,
+    required this.isAuthor,
   });
 
   factory PostComment._fromJson(Map<String, dynamic> json) => PostComment._(
     name: _text(json['Name']),
     content: _text(json['Content']),
     createdOn: DateTime.tryParse(_text(json['CreatedOn'])),
+    isAuthor: json['IsAuthor'] == true,
   );
 }
 

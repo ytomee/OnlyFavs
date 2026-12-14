@@ -9,6 +9,8 @@ import '../widgets/app_nav_bar.dart';
 import '../widgets/profile_post_card.dart';
 import '../widgets/relative_time_text.dart';
 
+enum PostCommentsResult { commentSent, postPurchased }
+
 class PostCommentsScreen extends StatefulWidget {
   const PostCommentsScreen({
     super.key,
@@ -16,14 +18,16 @@ class PostCommentsScreen extends StatefulWidget {
     required this.profile,
     required this.sessionUserId,
     required this.postService,
-    required this.onTabSelected,
+    this.onTabSelected,
+    this.title = 'Comentários',
   });
 
   final ProfilePost post;
   final UserProfile profile;
   final int sessionUserId;
   final PostService postService;
-  final ValueChanged<int> onTabSelected;
+  final ValueChanged<int>? onTabSelected;
+  final String title;
 
   @override
   State<PostCommentsScreen> createState() => _PostCommentsScreenState();
@@ -57,7 +61,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
     );
     if (!mounted) return;
     if (result['success'] == true) {
-      Navigator.pop(context, true);
+      Navigator.pop(context, PostCommentsResult.commentSent);
       return;
     }
 
@@ -71,7 +75,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
     final createdOn = comment.createdOn;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppTheme.fieldBackground,
+        color: comment.isAuthor ? AppTheme.lightRed : AppTheme.fieldBackground,
         borderRadius: BorderRadius.circular(18),
       ),
       child: Padding(
@@ -81,12 +85,32 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
           children: [
             Wrap(
               spacing: 10,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   comment.name.isEmpty ? 'Utilizador' : comment.name,
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 if (createdOn != null) RelativeTimeText(createdOn),
+                if (comment.isAuthor)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      child: Text(
+                        'Autor',
+                        style: TextStyle(
+                          color: AppTheme.primaryRed,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
             if (comment.content.isNotEmpty) ...[
@@ -104,9 +128,10 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
     final post = widget.post;
     final comments = post.comments;
     final count = comments.length;
+    final onTabSelected = widget.onTabSelected;
     return Scaffold(
-      appBar: AppBar(title: const Text('Comentários')),
-      body: PopScope<bool>(
+      appBar: AppBar(title: Text(widget.title)),
+      body: PopScope<PostCommentsResult>(
         canPop: !_isSending,
         child: Center(
           child: ConstrainedBox(
@@ -127,6 +152,10 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                             profile: widget.profile,
                             sessionUserId: widget.sessionUserId,
                             postService: widget.postService,
+                            onPurchased: () => Navigator.pop(
+                              context,
+                              PostCommentsResult.postPurchased,
+                            ),
                           ),
                         );
                       }
@@ -156,16 +185,18 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
           ),
         ),
       ),
-      bottomNavigationBar: AppNavBar(
-        currentIndex: AppNavBar.profileIndex,
-        onTap: _isSending
-            ? null
-            : (index) {
-                if (_isSending) return;
-                Navigator.pop(context);
-                widget.onTabSelected(index);
-              },
-      ),
+      bottomNavigationBar: onTabSelected == null
+          ? null
+          : AppNavBar(
+              currentIndex: AppNavBar.profileIndex,
+              onTap: _isSending
+                  ? null
+                  : (index) {
+                      if (_isSending) return;
+                      Navigator.pop(context);
+                      onTabSelected(index);
+                    },
+            ),
     );
   }
 

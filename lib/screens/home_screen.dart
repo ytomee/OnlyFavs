@@ -1,3 +1,4 @@
+import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
@@ -5,11 +6,24 @@ import '../services/post_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_nav_bar.dart';
+import 'accesses_screen.dart';
 import 'feed_screen.dart';
+import 'profile_qr_scanner_screen.dart';
 import 'profile_screen.dart';
 import 'publish_screen.dart';
 import 'search_screen.dart';
 import 'welcome_screen.dart';
+
+enum _ProfileMenuItem {
+  accesses('Acessos', FluentIcons.payment_24_regular),
+  scan('Ler QR Code', FluentIcons.qr_code_24_regular),
+  logout('Sair', FluentIcons.sign_out_24_regular);
+
+  const _ProfileMenuItem(this.label, this.icon);
+
+  final String label;
+  final IconData icon;
+}
 
 class HomeScreen extends StatefulWidget {
   final AuthService authService;
@@ -28,7 +42,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  bool _isLoading = false;
+  bool _isLoggingOut = false;
   int _selectedIndex = 0;
   int _tabBeforePublish = 0;
   bool _hasOpenedSearch = false;
@@ -55,48 +69,35 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  Future<void> _openSharedProfile(int sessionUserId) async {
-    final formKey = GlobalKey<FormState>();
-    int? profileId;
-    final userId = await showDialog<int>(
-      context: context,
-      builder: (context) {
-        void openProfile() {
-          if (formKey.currentState!.validate()) {
-            Navigator.pop(context, profileId);
-          }
-        }
-
-        return AlertDialog(
-          title: const Text('Abrir perfil partilhado'),
-          scrollable: true,
-          content: Form(
-            key: formKey,
-            child: TextFormField(
-              autofocus: true,
-              keyboardType: TextInputType.url,
-              textInputAction: TextInputAction.go,
-              decoration: const InputDecoration(labelText: 'Ligação do perfil'),
-              onChanged: (link) =>
-                  profileId = ProfileService.sharedProfileId(link),
-              onFieldSubmitted: (_) => openProfile(),
-              validator: (_) => profileId == null
-                  ? 'Introduz uma ligação de perfil do OnlyFavs.'
-                  : null,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancelar'),
-            ),
-            FilledButton(onPressed: openProfile, child: const Text('Abrir')),
-          ],
-        );
-      },
+  Future<void> _scanProfile(int sessionUserId) async {
+    final userId = await Navigator.push<int>(
+      context,
+      MaterialPageRoute(builder: (_) => const ProfileQrScannerScreen()),
     );
-    if (!mounted || userId == null) return;
+    if (!mounted ||
+        userId == null ||
+        widget.authService.sessionUserId != sessionUserId) {
+      return;
+    }
     await _openProfile(userId, sessionUserId);
+  }
+
+  Future<void> _selectProfileMenu(_ProfileMenuItem item, int sessionUserId) {
+    return switch (item) {
+      _ProfileMenuItem.accesses => Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AccessesScreen(
+            sessionUserId: sessionUserId,
+            profileService: widget.profileService,
+            postService: widget.postService,
+            onOpenProfile: (id) => _openProfile(id, sessionUserId),
+          ),
+        ),
+      ),
+      _ProfileMenuItem.scan => _scanProfile(sessionUserId),
+      _ProfileMenuItem.logout => _logout(),
+    };
   }
 
   Future<void> _openProfile(
@@ -109,12 +110,16 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    final homeRoute = ModalRoute.of(context);
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (routeContext) {
           void selectTab(int index) {
-            Navigator.pop(routeContext);
+            Navigator.popUntil(
+              routeContext,
+              (route) => route == homeRoute || route.isFirst,
+            );
             _selectTab(index);
           }
 
@@ -152,11 +157,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _logout() async {
-    if (_isLoading) return;
-    setState(() => _isLoading = true);
+    if (_isLoggingOut) return;
+    setState(() => _isLoggingOut = true);
     final result = await widget.authService.logout();
     if (!mounted) return;
-    setState(() => _isLoading = false);
+    setState(() => _isLoggingOut = false);
     if (result['success'] == true) {
       Navigator.pushNamedAndRemoveUntil(context, '/welcome', (route) => false);
     } else {
@@ -182,6 +187,28 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: Colors.white,
         foregroundColor: AppTheme.black,
         scrolledUnderElevation: 0,
+        actions: [
+          if (_selectedIndex == AppNavBar.profileIndex)
+            PopupMenuButton<_ProfileMenuItem>(
+              tooltip: 'Menu do perfil',
+              icon: const Icon(FluentIcons.list_24_regular),
+              enabled: !_isLoggingOut,
+              onSelected: (item) => _selectProfileMenu(item, sessionUserId),
+              itemBuilder: (_) => [
+                for (final item in _ProfileMenuItem.values)
+                  PopupMenuItem(
+                    value: item,
+                    child: Row(
+                      children: [
+                        Icon(item.icon),
+                        const SizedBox(width: 12),
+                        Text(item.label),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+        ],
       ),
       body: SafeArea(
         top: false,
@@ -193,11 +220,6 @@ class _HomeScreenState extends State<HomeScreen> {
             FeedScreen(
               name: user['Name'] as String,
               email: user['Email'] as String,
-              isLoading: _isLoading,
-              onLogout: _logout,
-              onOpenSharedProfile: _isLoading
-                  ? null
-                  : () => _openSharedProfile(sessionUserId),
             ),
             if (_hasOpenedSearch)
               SearchScreen(
