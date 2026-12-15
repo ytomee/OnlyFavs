@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' show ImageFilter;
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
@@ -8,17 +9,19 @@ import '../models/user_profile.dart';
 class ReservedPostContent extends StatelessWidget {
   const ReservedPostContent({
     super.key,
-    required this.profile,
+    this.profile,
+    this.fallbackAvatar,
     this.purchaseButton,
   });
 
-  final UserProfile profile;
+  final UserProfile? profile;
+  final Uint8List? fallbackAvatar;
   final Widget? purchaseButton;
 
   @override
   Widget build(BuildContext context) {
-    final banner = profile.banner;
-    final avatar = profile.avatar;
+    final banner = profile?.banner;
+    final avatar = profile?.avatar ?? fallbackAvatar;
     const empty = SizedBox.expand();
     final avatarImage = avatar == null
         ? empty

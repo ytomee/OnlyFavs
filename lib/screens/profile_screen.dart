@@ -14,6 +14,7 @@ import '../widgets/profile_post_card.dart';
 import '../widgets/reserved_post_content.dart';
 import 'edit_profile_screen.dart';
 import 'post_comments_screen.dart';
+import 'post_list_likes.dart';
 import 'purchase_screen.dart';
 import 'share_profile_screen.dart';
 
@@ -41,13 +42,17 @@ class ProfileScreen extends StatefulWidget {
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends State<ProfileScreen> {
+class _ProfileScreenState extends State<ProfileScreen>
+    with PostListLikes<ProfileScreen> {
   UserProfile? _profile;
-  List<ProfilePost> _posts = const [];
-  Map<int, Future<void>> _pendingLikes = {};
-  bool _isLoading = true;
   String? _error;
   int _loadRequest = 0;
+
+  @override
+  int get sessionUserId => widget.sessionUserId;
+
+  @override
+  PostService get postService => widget.postService;
 
   bool get _isOwnProfile => widget.userId == widget.sessionUserId;
 
@@ -65,8 +70,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         oldWidget.sessionUserId != widget.sessionUserId;
     if (identityChanged) {
       _profile = null;
-      _posts = const [];
-      _pendingLikes = {};
+      resetPosts();
     }
     if (identityChanged || oldWidget.refreshCount != widget.refreshCount) {
       _loadProfile();
@@ -75,24 +79,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _loadProfile() async {
     setState(() {
-      _isLoading = true;
+      isLoadingPosts = true;
       _error = null;
     });
     final request = ++_loadRequest;
-    if (_pendingLikes.isNotEmpty) {
-      await Future.wait(_pendingLikes.values);
-      if (!mounted || request != _loadRequest) return;
-    }
+    await waitForPendingLikes();
+    if (!mounted || request != _loadRequest) return;
     final result = await widget.profileService.getProfile(
       userId: widget.userId,
       sessionUserId: widget.sessionUserId,
     );
     if (!mounted || request != _loadRequest) return;
     setState(() {
-      _isLoading = false;
+      isLoadingPosts = false;
       if (result['success'] == true) {
         _profile = result['profile'] as UserProfile;
-        _posts = result['posts'] as List<ProfilePost>;
+        posts = result['posts'] as List<ProfilePost>;
       } else {
         _error = result['message'] as String;
       }
@@ -191,52 +193,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _togglePostLike(ProfilePost post) {
-    final postId = post.id;
-    if (_isLoading || postId == null || _pendingLikes.containsKey(postId)) {
-      return;
-    }
-    setState(() {
-      _pendingLikes[postId] = _savePostLike(post, postId);
-    });
-  }
-
-  Future<void> _savePostLike(ProfilePost post, int postId) async {
-    final pendingLikes = _pendingLikes;
-    final result = await widget.postService.setLike(
-      sessionUserId: widget.sessionUserId,
-      postId: postId,
-      desiredLike: !post.isLikedByMe,
-      likesCount: post.likesCount,
-      isLikedByMe: post.isLikedByMe,
-    );
-    if (!mounted || !identical(pendingLikes, _pendingLikes)) return;
-
-    final success = result['success'] == true;
-    setState(() {
-      pendingLikes.remove(postId);
-      if (success) {
-        _posts = [
-          for (final item in _posts)
-            if (item.id == postId)
-              item.withLike(
-                likesCount: result['likesCount'] as int,
-                isLikedByMe: result['isLikedByMe'] as bool,
-              )
-            else
-              item,
-        ];
-      }
-    });
-    if (!success) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(result['message'] as String)));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
+    if (isLoadingPosts) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return Center(
         child: SingleChildScrollView(
@@ -415,7 +374,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               Text(
                 isOwner
                     ? 'As minhas publicações'
-                    : isReserved && _posts.isEmpty
+                    : isReserved && posts.isEmpty
                     ? 'Publicações reservadas'
                     : 'Publicações',
                 style: TextStyle(
@@ -424,8 +383,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (_posts.isNotEmpty)
-                for (final (index, post) in _posts.indexed) ...[
+              if (posts.isNotEmpty)
+                for (final (index, post) in posts.indexed) ...[
                   if (index > 0) const SizedBox(height: 24),
                   ProfilePostCard(
                     post: post,
@@ -433,10 +392,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     sessionUserId: widget.sessionUserId,
                     postService: widget.postService,
                     isActive: widget.isActive,
-                    onLikePressed:
-                        post.id == null || _pendingLikes.containsKey(post.id)
-                        ? null
-                        : () => _togglePostLike(post),
+                    onLikePressed: likeAction(post),
                     onCommentsPressed: () => _openComments(post, profile),
                     onPurchased: _loadProfile,
                   ),

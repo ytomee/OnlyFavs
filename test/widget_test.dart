@@ -1,31 +1,57 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:onlyfavs/main.dart';
 import 'package:onlyfavs/screens/home_screen.dart';
 import 'package:onlyfavs/screens/login_screen.dart';
 import 'package:onlyfavs/screens/profile_screen.dart';
 import 'package:onlyfavs/screens/welcome_screen.dart';
+import 'package:onlyfavs/services/api_client.dart';
 import 'package:onlyfavs/services/auth_service.dart';
+import 'package:onlyfavs/services/post_service.dart';
+import 'package:onlyfavs/widgets/profile_post_card.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
-Future<void> openApp(WidgetTester tester, AuthService auth) async {
+Future<void> openApp(
+  WidgetTester tester,
+  AuthService auth, {
+  Future<http.Response> Function(http.Request)? postHandler,
+}) async {
   final profiles = testProfileService(
     (_) async => jsonResponse({'ProfileInfo': testProfile}),
+  );
+  final posts = PostService(
+    apiClient: ApiClient(
+      client: MockClient(
+        postHandler ??
+            (_) async => jsonResponse({
+              'PostList': [],
+              'APIResponse': {'Success': true},
+            }),
+      ),
+    ),
   );
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     auth.dispose();
     profiles.dispose();
+    posts.dispose();
   });
   await tester.pumpWidget(
-    OnlyFavsApp(authService: auth, profileService: profiles),
+    OnlyFavsApp(
+      authService: auth,
+      profileService: profiles,
+      postService: posts,
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -78,7 +104,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('Olá, Tomás!'), findsOneWidget);
+    expect(find.text('Para ti'), findsOneWidget);
+    expect(find.text('Ainda não há publicações.'), findsOneWidget);
     expect(find.byType(BottomNavigationBar), findsOneWidget);
     await tester.tap(find.text('Perfil'));
     await tester.pumpAndSettle();
@@ -117,11 +144,231 @@ void main() {
       requests++;
       throw http.ClientException('Sem rede');
     });
-    await openApp(tester, auth);
+    await openApp(
+      tester,
+      auth,
+      postHandler: (_) async => throw http.ClientException('Sem rede'),
+    );
     expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('tomas@exemplo.com'), findsOneWidget);
+    expect(find.text('Para ti'), findsOneWidget);
+    expect(find.text('Tentar novamente'), findsOneWidget);
     expect(auth.token, isNotNull);
     expect(requests, 0);
+  });
+
+  testWidgets('Para ti apresenta PostList e permite gostar e comentar', (
+    tester,
+  ) async {
+    final controller = VisibilityDetectorController.instance;
+    final previousInterval = controller.updateInterval;
+    controller.updateInterval = Duration.zero;
+    addTearDown(() => controller.updateInterval = previousInterval);
+    FlutterSecureStorage.setMockInitialValues({
+      AuthService.userKey: jsonEncode(testUser),
+    });
+    final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
+    const postId = 1234567891234567;
+    var loads = 0;
+    var liked = false;
+    var commented = false;
+    const existingComment = {'Name': 'Rita', 'Content': 'Que bom!'};
+    await openApp(
+      tester,
+      auth,
+      postHandler: (request) async {
+        expect(request.url.queryParameters['SessionUserId'], '7');
+        switch (request.url.path) {
+          case '/OnlyFavs/rest/ForYou/Posts':
+            expect(request.method, 'GET');
+            expect(request.url.queryParameters, {'SessionUserId': '7'});
+            if (++loads == 1) {
+              return jsonResponse({
+                'APIResponse': {
+                  'Success': false,
+                  'Message': 'Feed indisponível.',
+                },
+              });
+            }
+            return jsonResponse({
+              'PostList': [
+                {
+                  'PostQuery': {
+                    'Id': postId,
+                    'AccountName': 'Rita',
+                    'Description': 'Uma publicação no feed',
+                    'CreatedOn': '2026-01-01T10:00:00Z',
+                    'IsVisible': true,
+                    'Likes': liked ? 5 : 4,
+                    'IsLikedByMe': liked,
+                  },
+                  'Comments': [
+                    existingComment,
+                    if (commented) {'Name': 'Tomás', 'Content': 'Gostei!'},
+                  ],
+                },
+                {
+                  'PostQuery': {
+                    'Id': 12,
+                    'AccountName': 'Maria',
+                    'IsVisible': false,
+                    'IsAvailableToPurchase': true,
+                  },
+                  'Attachments': [
+                    {'PostId': 12, 'Content': 'AAAA'},
+                  ],
+                },
+              ],
+              'APIResponse': {'Success': true},
+            });
+          case '/OnlyFavs/rest/Posts/SetLike':
+            expect(request.method, 'PUT');
+            expect(request.url.queryParameters['PostId'], '$postId');
+            expect(request.url.queryParameters['DesiredLike'], 'true');
+            liked = true;
+            return jsonResponse({
+              'PostId': postId,
+              'LikesCount': 5,
+              'IsLikedByMe': true,
+              'APIResponse': {'Success': true},
+            });
+          case '/OnlyFavs/rest/Posts/Comment':
+            expect(request.method, 'POST');
+            expect(request.url.queryParameters['PostId'], '$postId');
+            expect(request.url.queryParameters['Comment'], 'Gostei!');
+            commented = true;
+            return jsonResponse({'Success': true});
+          default:
+            throw StateError('Pedido inesperado: ${request.url.path}');
+        }
+      },
+    );
+
+    expect(tester.widget<AppBar>(find.byType(AppBar)).centerTitle, isTrue);
+    expect(find.text('Feed indisponível.'), findsOneWidget);
+    await tester.tap(find.text('Tentar novamente'));
+    await tester.pumpAndSettle();
+    final cards = find.byType(ProfilePostCard);
+    expect(
+      tester
+          .widgetList<ProfilePostCard>(cards)
+          .map((card) => card.post.accountName),
+      ['Rita', 'Maria'],
+    );
+    expect(find.text('Conteúdo reservado'), findsOneWidget);
+    expect(
+      tester.widget<ProfilePostCard>(cards.last).post.attachments,
+      isEmpty,
+    );
+
+    final first = find.widgetWithText(
+      ProfilePostCard,
+      'Uma publicação no feed',
+    );
+    await tester.tap(
+      find.descendant(of: first, matching: find.byTooltip('Gostar')),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<ProfilePostCard>(first).post.likesCount, 5);
+    await tester.tap(
+      find.descendant(
+        of: first,
+        matching: find.widgetWithIcon(
+          TextButton,
+          FluentIcons.comment_24_regular,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Que bom!'), findsOneWidget);
+    expect(
+      tester
+          .widget<BottomNavigationBar>(find.byType(BottomNavigationBar))
+          .currentIndex,
+      0,
+    );
+    await tester.enterText(find.byType(TextField), 'Gostei!');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Enviar comentário'));
+    await tester.pumpAndSettle();
+    expect(find.text('Para ti'), findsOneWidget);
+    expect(tester.widget<ProfilePostCard>(first).post.comments, hasLength(2));
+    expect(loads, 3);
+  });
+
+  testWidgets('puxar Para ti a partir do topo volta a pedir as publicações', (
+    tester,
+  ) async {
+    final controller = VisibilityDetectorController.instance;
+    final previousInterval = controller.updateInterval;
+    controller.updateInterval = Duration.zero;
+    addTearDown(() => controller.updateInterval = previousInterval);
+    FlutterSecureStorage.setMockInitialValues({
+      AuthService.userKey: jsonEncode(testUser),
+    });
+
+    final refresh = Completer<http.Response>();
+    var loads = 0;
+    await openApp(
+      tester,
+      testAuth((_) async => throw StateError('Pedido inesperado')),
+      postHandler: (request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/OnlyFavs/rest/ForYou/Posts');
+        expect(request.url.queryParameters, {'SessionUserId': '7'});
+        if (++loads > 1) return refresh.future;
+        return jsonResponse({
+          'PostList': [
+            for (var index = 1; index <= 16; index++)
+              {
+                'PostQuery': {
+                  'Id': index,
+                  'IsVisible': true,
+                  'Description': 'Publicação $index',
+                },
+              },
+          ],
+          'APIResponse': {'Success': true},
+        });
+      },
+    );
+
+    final feed = find.byType(CustomScrollView);
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    await tester.drag(feed, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.drag(feed, const Offset(0, 200));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(position.minScrollExtent));
+    expect(loads, 1);
+
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
+    await tester.drag(feed, const Offset(0, 200));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(loads, 2);
+    expect(find.text('Publicação 1'), findsOneWidget);
+
+    refresh.complete(
+      jsonResponse({
+        'PostList': [
+          {
+            'PostQuery': {
+              'Id': 17,
+              'IsVisible': true,
+              'Description': 'Nova publicação no feed',
+            },
+          },
+        ],
+        'APIResponse': {'Success': true},
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Nova publicação no feed'), findsOneWidget);
+    expect(find.text('Publicação 1'), findsNothing);
+    expect(loads, 2);
   });
 
   testWidgets('password errada mantém o ecrã de login', (tester) async {

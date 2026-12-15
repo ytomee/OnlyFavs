@@ -43,13 +43,13 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoggingOut = false;
-  int _selectedIndex = 0;
-  int _tabBeforePublish = 0;
+  int _selectedIndex = AppNavBar.feedIndex;
+  int _tabBeforePublish = AppNavBar.feedIndex;
   bool _hasOpenedSearch = false;
   int _profileRefreshCount = 0;
 
   static const _titles = [
-    'OnlyFavs',
+    'Para ti',
     'Procurar',
     'Nova publicação',
     'O meu perfil',
@@ -172,14 +172,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = widget.authService.user;
     final sessionUserId = widget.authService.sessionUserId;
-    if (user == null || sessionUserId == null) return const WelcomeScreen();
+    if (sessionUserId == null) return const WelcomeScreen();
 
     final isPublishing = _selectedIndex == AppNavBar.publishIndex;
     final scaffold = Scaffold(
       appBar: AppBar(
         title: Text(_titles[_selectedIndex]),
+        centerTitle: _selectedIndex == AppNavBar.feedIndex ? true : null,
         leading: isPublishing
             ? BackButton(onPressed: () => _selectTab(_tabBeforePublish))
             : null,
@@ -218,8 +218,10 @@ class _HomeScreenState extends State<HomeScreen> {
           index: _selectedIndex,
           children: [
             FeedScreen(
-              name: user['Name'] as String,
-              email: user['Email'] as String,
+              sessionUserId: sessionUserId,
+              postService: widget.postService,
+              onTabSelected: _selectTab,
+              isActive: _selectedIndex == AppNavBar.feedIndex,
             ),
             if (_hasOpenedSearch)
               SearchScreen(

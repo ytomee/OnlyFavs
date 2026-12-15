@@ -17,7 +17,7 @@ class ProfilePostCard extends StatelessWidget {
   const ProfilePostCard({
     super.key,
     required this.post,
-    required this.profile,
+    this.profile,
     required this.sessionUserId,
     required this.postService,
     this.isActive = true,
@@ -29,7 +29,7 @@ class ProfilePostCard extends StatelessWidget {
   const ProfilePostCard.preview({
     super.key,
     required this.post,
-    required this.profile,
+    this.profile,
     required this.sessionUserId,
     required this.postService,
     this.onPurchased,
@@ -38,7 +38,7 @@ class ProfilePostCard extends StatelessWidget {
        onCommentsPressed = null;
 
   final ProfilePost post;
-  final UserProfile profile;
+  final UserProfile? profile;
   final int sessionUserId;
   final PostService postService;
   final bool isActive;
@@ -48,6 +48,7 @@ class ProfilePostCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final profile = this.profile;
     final createdOn = post.createdOn;
     final profilePicture = post.profilePicture;
     final likesCount = post.likesCount;
@@ -88,7 +89,8 @@ class ProfilePostCard extends StatelessWidget {
           else
             ReservedPostContent(
               profile: profile,
-              purchaseButton: price == null || postId == null
+              fallbackAvatar: profile == null ? profilePicture : null,
+              purchaseButton: profile == null || price == null || postId == null
                   ? null
                   : PrimaryButton(
                       text: 'Comprar post - ${formatPurchaseAmount(price)}',

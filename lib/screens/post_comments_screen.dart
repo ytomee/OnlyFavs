@@ -15,18 +15,20 @@ class PostCommentsScreen extends StatefulWidget {
   const PostCommentsScreen({
     super.key,
     required this.post,
-    required this.profile,
+    this.profile,
     required this.sessionUserId,
     required this.postService,
     this.onTabSelected,
+    this.activeTab = AppNavBar.profileIndex,
     this.title = 'Comentários',
   });
 
   final ProfilePost post;
-  final UserProfile profile;
+  final UserProfile? profile;
   final int sessionUserId;
   final PostService postService;
   final ValueChanged<int>? onTabSelected;
+  final int activeTab;
   final String title;
 
   @override
@@ -188,7 +190,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
       bottomNavigationBar: onTabSelected == null
           ? null
           : AppNavBar(
-              currentIndex: AppNavBar.profileIndex,
+              currentIndex: widget.activeTab,
               onTap: _isSending
                   ? null
                   : (index) {

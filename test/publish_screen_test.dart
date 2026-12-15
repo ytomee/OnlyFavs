@@ -48,6 +48,12 @@ void main() {
       final posts = PostService(
         apiClient: ApiClient(
           client: MockClient((request) async {
+            if (request.url.path == '/OnlyFavs/rest/ForYou/Posts') {
+              return jsonResponse({
+                'APIResponse': {'Success': true},
+                'PostList': [],
+              });
+            }
             requests.add(request);
             return requests.length == 1
                 ? firstResponse.future
@@ -110,7 +116,7 @@ void main() {
 
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
-      expect(find.text('OnlyFavs'), findsOneWidget);
+      expect(find.text('Para ti'), findsOneWidget);
       await tester.tap(publishTab);
       await tester.pumpAndSettle();
       expect(find.text('A descrição'), findsOneWidget);

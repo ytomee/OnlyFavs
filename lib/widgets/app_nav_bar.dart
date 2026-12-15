@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 class AppNavBar extends StatelessWidget {
+  static const feedIndex = 0;
   static const searchIndex = 1;
   static const publishIndex = 2;
   static const profileIndex = 3;

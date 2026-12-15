@@ -1206,6 +1206,12 @@ void main() {
       final posts = PostService(
         apiClient: ApiClient(
           client: MockClient((request) async {
+            if (request.url.path == '/OnlyFavs/rest/ForYou/Posts') {
+              return jsonResponse({
+                'APIResponse': {'Success': true},
+                'PostList': [],
+              });
+            }
             views.add(request);
             return jsonResponse({'Success': views.length == 1});
           }),

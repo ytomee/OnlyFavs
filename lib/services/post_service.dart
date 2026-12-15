@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:image_picker/image_picker.dart';
 import 'package:mime/mime.dart';
 
+import '../models/profile_post.dart';
 import 'api_client.dart';
 
 class PostService {
@@ -11,6 +12,31 @@ class PostService {
   final ApiClient _apiClient;
 
   PostService({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
+
+  Future<Map<String, dynamic>> getForYouPosts({
+    required int sessionUserId,
+  }) async {
+    final result = await _apiClient.get(
+      '/ForYou/Posts',
+      queryParameters: {'SessionUserId': '$sessionUserId'},
+    );
+    if (result['success'] != true) return result;
+
+    final data = result['data'] as Map<String, dynamic>;
+    final status = data['APIResponse'];
+    if (status is! Map<String, dynamic> || status['Success'] != true) {
+      return _failure(status, 'Não foi possível carregar as publicações.');
+    }
+
+    final posts = data['PostList'] ?? const [];
+    if (posts is! List) {
+      return _failure(
+        null,
+        'O servidor devolveu uma lista de publicações inválida.',
+      );
+    }
+    return {'success': true, 'posts': ProfilePost.readOutput(posts)};
+  }
 
   Future<void> markSeen({
     required int sessionUserId,
@@ -44,13 +70,7 @@ class PostService {
     final data = result['data'] as Map<String, dynamic>;
     final status = data['APIResponse'];
     if (status is! Map<String, dynamic> || status['Success'] != true) {
-      final message = status is Map<String, dynamic> ? status['Message'] : null;
-      return {
-        'success': false,
-        'message': message is String && message.trim().isNotEmpty
-            ? message.trim()
-            : 'Não foi possível atualizar o gosto.',
-      };
+      return _failure(status, 'Não foi possível atualizar o gosto.');
     }
 
     final count = data['LikesCount'];
@@ -158,8 +178,13 @@ class PostService {
 
     final data = result['data'] as Map<String, dynamic>;
     if (data['Success'] == true) return {'success': true};
+    return _failure(data, fallbackMessage);
+  }
 
-    final message = data['Message'];
+  Map<String, dynamic> _failure(Object? response, String fallbackMessage) {
+    final message = response is Map<String, dynamic>
+        ? response['Message']
+        : null;
     return {
       'success': false,
       'message': message is String && message.trim().isNotEmpty
