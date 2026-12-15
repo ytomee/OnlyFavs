@@ -3,21 +3,29 @@ import 'package:flutter/material.dart';
 import '../models/profile_post.dart';
 import '../services/post_service.dart';
 
-mixin PostListLikes<T extends StatefulWidget> on State<T> {
+mixin PostListState<T extends StatefulWidget> on State<T> {
   int get sessionUserId;
   PostService get postService;
 
   List<ProfilePost> posts = const [];
   bool isLoadingPosts = true;
   Map<int, Future<void>> _pendingLikes = {};
+  int _loadRequest = 0;
 
   void resetPosts() {
     posts = const [];
     _pendingLikes = {};
   }
 
-  Future<void> waitForPendingLikes() async {
-    if (_pendingLikes.isNotEmpty) await Future.wait(_pendingLikes.values);
+  Future<void> loadLatestPosts<R>(
+    Future<R> Function() fetch,
+    void Function(R) apply,
+  ) async {
+    final request = ++_loadRequest;
+    await Future.wait(_pendingLikes.values);
+    if (!mounted || request != _loadRequest) return;
+    final result = await fetch();
+    if (mounted && request == _loadRequest) apply(result);
   }
 
   VoidCallback? likeAction(ProfilePost post) {

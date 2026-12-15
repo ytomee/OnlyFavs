@@ -81,14 +81,8 @@ class _SearchScreenState extends State<SearchScreen> {
     );
     if (!mounted || request != _request) return;
     setState(() {
-      if (result['success'] == true) {
-        _users = result['users'] as List<SearchUser>;
-      } else {
-        _error = result['message'] as String?;
-        if (_error?.trim().isNotEmpty != true) {
-          _error = 'Não foi possível carregar os utilizadores.';
-        }
-      }
+      _error = result.error;
+      if (_error == null) _users = result.users;
     });
   }
 

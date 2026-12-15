@@ -21,21 +21,10 @@ class ProfilePostCard extends StatelessWidget {
     required this.sessionUserId,
     required this.postService,
     this.isActive = true,
-    required this.onLikePressed,
-    required this.onCommentsPressed,
+    this.onLikePressed,
+    this.onCommentsPressed,
     this.onPurchased,
   });
-
-  const ProfilePostCard.preview({
-    super.key,
-    required this.post,
-    this.profile,
-    required this.sessionUserId,
-    required this.postService,
-    this.onPurchased,
-  }) : isActive = true,
-       onLikePressed = null,
-       onCommentsPressed = null;
 
   final ProfilePost post;
   final UserProfile? profile;

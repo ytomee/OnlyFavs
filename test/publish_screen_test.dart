@@ -8,7 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:onlyfavs/main.dart';
 import 'package:onlyfavs/screens/publish_screen.dart';
 import 'package:onlyfavs/services/api_client.dart';
 import 'package:onlyfavs/services/auth_service.dart';
@@ -16,6 +15,7 @@ import 'package:onlyfavs/services/post_service.dart';
 import 'package:onlyfavs/theme/app_theme.dart';
 import 'package:onlyfavs/widgets/primary_button.dart';
 
+import 'app_test_support.dart';
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
@@ -61,20 +61,7 @@ void main() {
           }),
         ),
       );
-      addTearDown(() async {
-        await tester.pumpWidget(const SizedBox.shrink());
-        auth.dispose();
-        profiles.dispose();
-        posts.dispose();
-      });
-      await tester.pumpWidget(
-        OnlyFavsApp(
-          authService: auth,
-          profileService: profiles,
-          postService: posts,
-        ),
-      );
-      await tester.pumpAndSettle();
+      await mountTestApp(tester, auth: auth, profiles: profiles, posts: posts);
       final navigation = find.byType(BottomNavigationBar);
       final publishTab = find.descendant(
         of: navigation,

@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../models/profile_post.dart';
 import '../models/purchase_access.dart';
-import '../models/user_profile.dart';
 import '../services/post_service.dart';
 import '../services/profile_service.dart';
 import '../services/purchase_service.dart';
@@ -85,15 +83,14 @@ class _AccessesScreenState extends State<AccessesScreen> {
         sessionUserId: widget.sessionUserId,
       );
       if (!mounted) return;
-      if (result['success'] != true) {
-        _showMessage(result['message'] as String);
+      if (result.error case final error?) {
+        _showMessage(error);
         return;
       }
 
-      final profile = result['profile'] as UserProfile;
+      final profile = result.profile!;
       final postId = access.postId;
-      final posts = result['posts'] as List<ProfilePost>;
-      final post = posts.where((post) => post.id == postId).firstOrNull;
+      final post = result.posts.where((post) => post.id == postId).firstOrNull;
       if (postId != null && post == null) {
         _showMessage('Publicação indisponível.');
         return;

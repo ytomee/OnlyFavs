@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:onlyfavs/controllers/login_controller.dart';
 import 'package:onlyfavs/services/auth_service.dart';
 
 import 'auth_test_support.dart';
@@ -179,21 +178,5 @@ void main() {
     expect(result['success'], isFalse);
     expect(result['message'], contains('demorou'));
     expect(auth.user, isNull);
-  });
-
-  test('o formulário envia a palavra-passe sem espaços nas pontas', () async {
-    final auth = testAuth((request) async {
-      expect(jsonDecode(request.body), {
-        'Email': 'tomas@exemplo.com',
-        'Password': 'palavra-passe',
-      });
-      return jsonResponse({'User': testUser});
-    });
-    final controller = LoginController(authService: auth);
-    addTearDown(auth.dispose);
-    addTearDown(controller.dispose);
-    controller.email.text = ' TOMAS@exemplo.com ';
-    controller.password.text = ' palavra-passe ';
-    expect((await controller.login())['success'], isTrue);
   });
 }

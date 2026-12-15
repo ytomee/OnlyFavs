@@ -17,7 +17,7 @@ class EditProfileScreen extends StatefulWidget {
   final int userId;
   final int sessionUserId;
   final ProfileService profileService;
-  final ValueChanged<int> onTabSelected;
+  final ValueChanged<AppTab> onTabSelected;
 
   const EditProfileScreen({
     super.key,
@@ -70,15 +70,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     if (!mounted) return;
     setState(() {
       _isLoading = false;
-      if (result['success'] == true) {
+      if (result.profile case final profile?) {
         // Os campos vêm sempre do GET, mesmo que a sessão tenha outros valores.
-        final profile = result['profile'] as UserProfile;
         _profile = profile;
         _name.text = profile.name;
         _username.text = profile.username.replaceFirst(RegExp(r'^@+'), '');
         _biography.text = profile.biography;
       } else {
-        _loadError = result['message'] as String;
+        _loadError = result.error;
       }
     });
   }
@@ -373,12 +372,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
         ),
         bottomNavigationBar: AppNavBar(
-          currentIndex: AppNavBar.profileIndex,
+          currentTab: AppTab.profile,
           onTap: _isSaving
               ? null
-              : (index) {
+              : (tab) {
                   Navigator.pop(context);
-                  widget.onTabSelected(index);
+                  widget.onTabSelected(tab);
                 },
         ),
       ),

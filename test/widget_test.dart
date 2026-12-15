@@ -7,7 +7,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:onlyfavs/main.dart';
 import 'package:onlyfavs/screens/home_screen.dart';
 import 'package:onlyfavs/screens/login_screen.dart';
 import 'package:onlyfavs/screens/profile_screen.dart';
@@ -16,8 +15,8 @@ import 'package:onlyfavs/services/api_client.dart';
 import 'package:onlyfavs/services/auth_service.dart';
 import 'package:onlyfavs/services/post_service.dart';
 import 'package:onlyfavs/widgets/profile_post_card.dart';
-import 'package:visibility_detector/visibility_detector.dart';
 
+import 'app_test_support.dart';
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
@@ -40,20 +39,7 @@ Future<void> openApp(
       ),
     ),
   );
-  addTearDown(() async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    auth.dispose();
-    profiles.dispose();
-    posts.dispose();
-  });
-  await tester.pumpWidget(
-    OnlyFavsApp(
-      authService: auth,
-      profileService: profiles,
-      postService: posts,
-    ),
-  );
-  await tester.pumpAndSettle();
+  await mountTestApp(tester, auth: auth, profiles: profiles, posts: posts);
 }
 
 void main() {
@@ -159,10 +145,7 @@ void main() {
   testWidgets('Para ti apresenta PostList e permite gostar e comentar', (
     tester,
   ) async {
-    final controller = VisibilityDetectorController.instance;
-    final previousInterval = controller.updateInterval;
-    controller.updateInterval = Duration.zero;
-    addTearDown(() => controller.updateInterval = previousInterval);
+    useImmediatePostVisibility();
     FlutterSecureStorage.setMockInitialValues({
       AuthService.userKey: jsonEncode(testUser),
     });
@@ -298,10 +281,7 @@ void main() {
   testWidgets('puxar Para ti a partir do topo volta a pedir as publicações', (
     tester,
   ) async {
-    final controller = VisibilityDetectorController.instance;
-    final previousInterval = controller.updateInterval;
-    controller.updateInterval = Duration.zero;
-    addTearDown(() => controller.updateInterval = previousInterval);
+    useImmediatePostVisibility();
     FlutterSecureStorage.setMockInitialValues({
       AuthService.userKey: jsonEncode(testUser),
     });
@@ -385,6 +365,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Email ou palavra-passe incorretos.'), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
+  });
+
+  testWidgets('o formulário envia a palavra-passe sem espaços nas pontas', (
+    tester,
+  ) async {
+    final auth = testAuth((request) async {
+      expect(jsonDecode(request.body), {
+        'Email': 'tomas@exemplo.com',
+        'Password': 'palavra-passe',
+      });
+      return jsonResponse({'User': testUser});
+    });
+    await openApp(tester, auth);
+    await tester.tap(find.text('Já tenho conta'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), ' TOMAS@exemplo.com ');
+    await tester.enterText(find.byType(TextField).at(1), ' palavra-passe ');
+    final submit = find.widgetWithText(ElevatedButton, 'LOGIN');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
   });
 
   testWidgets('registo vazio não faz pedidos ao servidor', (tester) async {

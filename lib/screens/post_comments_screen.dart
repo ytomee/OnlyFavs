@@ -19,7 +19,7 @@ class PostCommentsScreen extends StatefulWidget {
     required this.sessionUserId,
     required this.postService,
     this.onTabSelected,
-    this.activeTab = AppNavBar.profileIndex,
+    this.activeTab = AppTab.profile,
     this.title = 'Comentários',
   });
 
@@ -27,8 +27,8 @@ class PostCommentsScreen extends StatefulWidget {
   final UserProfile? profile;
   final int sessionUserId;
   final PostService postService;
-  final ValueChanged<int>? onTabSelected;
-  final int activeTab;
+  final ValueChanged<AppTab>? onTabSelected;
+  final AppTab activeTab;
   final String title;
 
   @override
@@ -149,7 +149,7 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
                       if (index == 0) {
                         return AbsorbPointer(
                           absorbing: _isSending,
-                          child: ProfilePostCard.preview(
+                          child: ProfilePostCard(
                             post: post,
                             profile: widget.profile,
                             sessionUserId: widget.sessionUserId,
@@ -190,13 +190,13 @@ class _PostCommentsScreenState extends State<PostCommentsScreen> {
       bottomNavigationBar: onTabSelected == null
           ? null
           : AppNavBar(
-              currentIndex: widget.activeTab,
+              currentTab: widget.activeTab,
               onTap: _isSending
                   ? null
-                  : (index) {
+                  : (tab) {
                       if (_isSending) return;
                       Navigator.pop(context);
-                      onTabSelected(index);
+                      onTabSelected(tab);
                     },
             ),
     );

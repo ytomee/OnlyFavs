@@ -6,7 +6,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_nav_bar.dart';
 import '../widgets/profile_post_card.dart';
 import 'post_comments_screen.dart';
-import 'post_list_likes.dart';
+import 'post_list_state.dart';
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({
@@ -19,7 +19,7 @@ class FeedScreen extends StatefulWidget {
 
   final int sessionUserId;
   final PostService postService;
-  final ValueChanged<int> onTabSelected;
+  final ValueChanged<AppTab> onTabSelected;
   final bool isActive;
 
   @override
@@ -27,9 +27,8 @@ class FeedScreen extends StatefulWidget {
 }
 
 class _FeedScreenState extends State<FeedScreen>
-    with PostListLikes<FeedScreen> {
+    with PostListState<FeedScreen> {
   String? _error;
-  int _loadRequest = 0;
 
   @override
   int get sessionUserId => widget.sessionUserId;
@@ -52,32 +51,26 @@ class _FeedScreenState extends State<FeedScreen>
     }
   }
 
-  Future<void> _loadPosts() async {
-    final request = ++_loadRequest;
+  Future<void> _loadPosts() {
     setState(() {
       isLoadingPosts = true;
       _error = null;
     });
-    await waitForPendingLikes();
-    if (!mounted || request != _loadRequest) return;
-
-    final result = await postService.getForYouPosts(
-      sessionUserId: sessionUserId,
+    return loadLatestPosts(
+      () => postService.getForYouPosts(sessionUserId: sessionUserId),
+      (result) {
+        final error = result.error;
+        setState(() {
+          isLoadingPosts = false;
+          _error = error;
+          if (error == null) posts = result.posts;
+        });
+        if (posts.isNotEmpty && error != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error)));
+        }
+      },
     );
-    if (!mounted || request != _loadRequest) return;
-    setState(() {
-      isLoadingPosts = false;
-      if (result['success'] == true) {
-        posts = result['posts'] as List<ProfilePost>;
-      } else {
-        _error = result['message'] as String;
-      }
-    });
-    final error = _error;
-    if (posts.isNotEmpty && error != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error)));
-    }
   }
 
   Future<void> _openComments(ProfilePost post) async {
@@ -90,7 +83,7 @@ class _FeedScreenState extends State<FeedScreen>
           sessionUserId: userId,
           postService: postService,
           onTabSelected: widget.onTabSelected,
-          activeTab: AppNavBar.feedIndex,
+          activeTab: AppTab.feed,
         ),
       ),
     );

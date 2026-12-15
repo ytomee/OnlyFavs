@@ -43,29 +43,21 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoggingOut = false;
-  int _selectedIndex = AppNavBar.feedIndex;
-  int _tabBeforePublish = AppNavBar.feedIndex;
+  AppTab _selectedTab = AppTab.feed;
+  AppTab _tabBeforePublish = AppTab.feed;
   bool _hasOpenedSearch = false;
   int _profileRefreshCount = 0;
 
-  static const _titles = [
-    'Para ti',
-    'Procurar',
-    'Nova publicação',
-    'O meu perfil',
-  ];
-
-  void _selectTab(int index) {
-    if (index == _selectedIndex && index != AppNavBar.profileIndex) return;
-    if (_selectedIndex == AppNavBar.searchIndex ||
-        _selectedIndex == AppNavBar.publishIndex) {
+  void _selectTab(AppTab tab) {
+    if (tab == _selectedTab && tab != AppTab.profile) return;
+    if (_selectedTab == AppTab.search || _selectedTab == AppTab.publish) {
       FocusScope.of(context).unfocus();
     }
     setState(() {
-      if (index == AppNavBar.publishIndex) _tabBeforePublish = _selectedIndex;
-      _selectedIndex = index;
-      if (index == AppNavBar.searchIndex) _hasOpenedSearch = true;
-      if (index == AppNavBar.profileIndex) _profileRefreshCount++;
+      if (tab == AppTab.publish) _tabBeforePublish = _selectedTab;
+      _selectedTab = tab;
+      if (tab == AppTab.search) _hasOpenedSearch = true;
+      if (tab == AppTab.profile) _profileRefreshCount++;
     });
   }
 
@@ -103,10 +95,10 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openProfile(
     int userId,
     int sessionUserId, {
-    int activeTab = AppNavBar.profileIndex,
+    AppTab activeTab = AppTab.profile,
   }) async {
     if (userId == sessionUserId) {
-      _selectTab(AppNavBar.profileIndex);
+      _selectTab(AppTab.profile);
       return;
     }
 
@@ -115,12 +107,12 @@ class _HomeScreenState extends State<HomeScreen> {
       context,
       MaterialPageRoute(
         builder: (routeContext) {
-          void selectTab(int index) {
+          void selectTab(AppTab tab) {
             Navigator.popUntil(
               routeContext,
               (route) => route == homeRoute || route.isFirst,
             );
-            _selectTab(index);
+            _selectTab(tab);
           }
 
           return Scaffold(
@@ -147,7 +139,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             bottomNavigationBar: AppNavBar(
-              currentIndex: activeTab,
+              currentTab: activeTab,
               onTap: selectTab,
             ),
           );
@@ -175,11 +167,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final sessionUserId = widget.authService.sessionUserId;
     if (sessionUserId == null) return const WelcomeScreen();
 
-    final isPublishing = _selectedIndex == AppNavBar.publishIndex;
+    final isPublishing = _selectedTab == AppTab.publish;
     final scaffold = Scaffold(
       appBar: AppBar(
-        title: Text(_titles[_selectedIndex]),
-        centerTitle: _selectedIndex == AppNavBar.feedIndex ? true : null,
+        title: Text(_selectedTab.title),
+        centerTitle: _selectedTab == AppTab.feed ? true : null,
         leading: isPublishing
             ? BackButton(onPressed: () => _selectTab(_tabBeforePublish))
             : null,
@@ -188,7 +180,7 @@ class _HomeScreenState extends State<HomeScreen> {
         foregroundColor: AppTheme.black,
         scrolledUnderElevation: 0,
         actions: [
-          if (_selectedIndex == AppNavBar.profileIndex)
+          if (_selectedTab == AppTab.profile)
             PopupMenuButton<_ProfileMenuItem>(
               tooltip: 'Menu do perfil',
               icon: const Icon(FluentIcons.list_24_regular),
@@ -215,51 +207,54 @@ class _HomeScreenState extends State<HomeScreen> {
         bottom: false,
         // Mantém cada página e a sua posição de scroll ao mudar de separador.
         child: IndexedStack(
-          index: _selectedIndex,
+          index: _selectedTab.index,
           children: [
-            FeedScreen(
-              sessionUserId: sessionUserId,
-              postService: widget.postService,
-              onTabSelected: _selectTab,
-              isActive: _selectedIndex == AppNavBar.feedIndex,
-            ),
-            if (_hasOpenedSearch)
-              SearchScreen(
-                key: ValueKey(sessionUserId),
-                sessionUserId: sessionUserId,
-                profileService: widget.profileService,
-                onProfileSelected: (userId) => _openProfile(
-                  userId,
-                  sessionUserId,
-                  activeTab: AppNavBar.searchIndex,
+            for (final tab in AppTab.values)
+              switch (tab) {
+                AppTab.feed => FeedScreen(
+                  sessionUserId: sessionUserId,
+                  postService: widget.postService,
+                  onTabSelected: _selectTab,
+                  isActive: _selectedTab == AppTab.feed,
                 ),
-              )
-            else
-              const SizedBox.shrink(),
-            PublishScreen(
-              key: ValueKey(('publish', sessionUserId)),
-              sessionUserId: sessionUserId,
-              postService: widget.postService,
-              onPublished: () => _selectTab(AppNavBar.profileIndex),
-            ),
-            if (_profileRefreshCount > 0)
-              ProfileScreen(
-                userId: sessionUserId,
-                sessionUserId: sessionUserId,
-                profileService: widget.profileService,
-                postService: widget.postService,
-                onTabSelected: _selectTab,
-                refreshCount: _profileRefreshCount,
-                isActive: _selectedIndex == AppNavBar.profileIndex,
-              )
-            else
-              const SizedBox.shrink(),
+                AppTab.search =>
+                  _hasOpenedSearch
+                      ? SearchScreen(
+                          key: ValueKey(sessionUserId),
+                          sessionUserId: sessionUserId,
+                          profileService: widget.profileService,
+                          onProfileSelected: (userId) => _openProfile(
+                            userId,
+                            sessionUserId,
+                            activeTab: AppTab.search,
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                AppTab.publish => PublishScreen(
+                  key: ValueKey(('publish', sessionUserId)),
+                  sessionUserId: sessionUserId,
+                  postService: widget.postService,
+                  onPublished: () => _selectTab(AppTab.profile),
+                ),
+                AppTab.profile =>
+                  _profileRefreshCount > 0
+                      ? ProfileScreen(
+                          userId: sessionUserId,
+                          sessionUserId: sessionUserId,
+                          profileService: widget.profileService,
+                          postService: widget.postService,
+                          onTabSelected: _selectTab,
+                          refreshCount: _profileRefreshCount,
+                          isActive: _selectedTab == AppTab.profile,
+                        )
+                      : const SizedBox.shrink(),
+              },
           ],
         ),
       ),
       // Fora do scroll: fica sempre visível nas páginas da aplicação.
       bottomNavigationBar: AppNavBar(
-        currentIndex: _selectedIndex,
+        currentTab: _selectedTab,
         onTap: _selectTab,
       ),
     );

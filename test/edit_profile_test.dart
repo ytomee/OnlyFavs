@@ -7,10 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:onlyfavs/main.dart';
 import 'package:onlyfavs/screens/edit_profile_screen.dart';
 import 'package:onlyfavs/services/auth_service.dart';
 
+import 'app_test_support.dart';
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
@@ -20,15 +20,7 @@ Future<AuthService> openProfile(
 ) async {
   final auth = testAuth((_) async => throw StateError('Pedido inesperado'));
   final profiles = testProfileService(handler);
-  addTearDown(() async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    auth.dispose();
-    profiles.dispose();
-  });
-  await tester.pumpWidget(
-    OnlyFavsApp(authService: auth, profileService: profiles),
-  );
-  await tester.pumpAndSettle();
+  await mountTestApp(tester, auth: auth, profiles: profiles);
   await tester.tap(find.text('Perfil'));
   await tester.pumpAndSettle();
   return auth;

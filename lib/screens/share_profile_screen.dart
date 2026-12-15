@@ -15,7 +15,7 @@ import '../widgets/profile_avatar.dart';
 
 class ShareProfileScreen extends StatefulWidget {
   final UserProfile profile;
-  final ValueChanged<int> onTabSelected;
+  final ValueChanged<AppTab> onTabSelected;
 
   const ShareProfileScreen({
     super.key,
@@ -179,10 +179,10 @@ class _ShareProfileScreenState extends State<ShareProfileScreen> {
         ),
       ),
       bottomNavigationBar: AppNavBar(
-        currentIndex: AppNavBar.profileIndex,
-        onTap: (index) {
+        currentTab: AppTab.profile,
+        onTap: (tab) {
           Navigator.pop(context);
-          widget.onTabSelected(index);
+          widget.onTabSelected(tab);
         },
       ),
     );

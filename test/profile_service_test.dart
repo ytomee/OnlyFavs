@@ -4,8 +4,6 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:onlyfavs/models/profile_post.dart';
-import 'package:onlyfavs/models/user_profile.dart';
 
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
@@ -55,8 +53,8 @@ void main() {
     });
     addTearDown(service.dispose);
     final result = await service.getProfile(userId: 7, sessionUserId: 42);
-    expect(result['success'], isTrue);
-    final profile = result['profile'] as UserProfile;
+    expect(result.error, isNull);
+    final profile = result.profile!;
     expect(profile.id, 7);
     expect(profile.name, 'Maria Pinto');
     expect(profile.username, 'maria');
@@ -68,7 +66,7 @@ void main() {
     expect(profile.videoCount, 9);
     expect(profile.avatar, [1, 2, 3]);
     expect(profile.banner, [4, 5, 6]);
-    final post = (result['posts'] as List<ProfilePost>).single;
+    final post = result.posts.single;
     expect(post.id, 1234567891234567);
     expect(post.likesCount, 12);
     expect(post.isLikedByMe, isTrue);
@@ -99,7 +97,7 @@ void main() {
                 'Id': id,
                 'IsVisible': false,
                 'IsAvailableToPurchase': available,
-                if (price != null) 'IndividualPrice': price,
+                'IndividualPrice': ?price,
               },
             },
         ],
@@ -107,8 +105,8 @@ void main() {
     );
     addTearDown(service.dispose);
     final result = await service.getProfile(userId: 7, sessionUserId: 42);
-    expect(result['success'], isTrue);
-    final posts = result['posts'] as List<ProfilePost>;
+    expect(result.error, isNull);
+    final posts = result.posts;
     expect(posts.map((post) => post.purchasePrice), [5.50, 3.99, null, null]);
   });
 
@@ -241,8 +239,8 @@ void main() {
     });
     addTearDown(service.dispose);
     final result = await service.getProfile(userId: 10, sessionUserId: 10);
-    expect(result['success'], isTrue);
-    final profile = result['profile'] as UserProfile;
+    expect(result.error, isNull);
+    final profile = result.profile!;
     expect(profile.id, 10);
     expect(profile.biography, isEmpty);
     expect(profile.isPublic, isFalse);
@@ -269,8 +267,8 @@ void main() {
       );
       addTearDown(service.dispose);
       final result = await service.getProfile(userId: 7, sessionUserId: 7);
-      expect(result['success'], isTrue);
-      final profile = result['profile'] as UserProfile;
+      expect(result.error, isNull);
+      final profile = result.profile!;
       expect(profile.biography, isEmpty);
       expect(profile.isPublic, isFalse);
       expect(profile.publicationCount, 0);
@@ -331,8 +329,8 @@ void main() {
     );
     addTearDown(service.dispose);
     final result = await service.getProfile(userId: 7, sessionUserId: 7);
-    expect(result['success'], isFalse);
-    expect(result['message'], 'Este username já está a ser utilizado.');
+    expect(result.profile, isNull);
+    expect(result.error, 'Este username já está a ser utilizado.');
   });
 
   for (final status in [200, 404]) {
@@ -341,13 +339,17 @@ void main() {
         (_) async => jsonResponse({
           'ProfileInfo': testProfile,
           'PostOutput': [],
-          'APIResponse': {'Success': false, 'Message': 'Perfil indisponível.'},
+          'Message': 'Mensagem geral.',
+          'APIResponse': {
+            'Success': false,
+            'Message': '  Perfil indisponível.  ',
+          },
         }, status),
       );
       addTearDown(service.dispose);
       final result = await service.getProfile(userId: 7, sessionUserId: 7);
-      expect(result['success'], isFalse);
-      expect(result['message'], 'Perfil indisponível.');
+      expect(result.profile, isNull);
+      expect(result.error, 'Perfil indisponível.');
     });
   }
 
@@ -367,8 +369,8 @@ void main() {
         );
         addTearDown(service.dispose);
         final result = await service.getProfile(userId: 7, sessionUserId: 7);
-        expect(result['success'], isFalse);
-        expect(result['message'], 'Utilizador não encontrado.');
+        expect(result.profile, isNull);
+        expect(result.error, 'Utilizador não encontrado.');
       },
     );
   }
@@ -382,8 +384,8 @@ void main() {
     );
     addTearDown(service.dispose);
     final result = await service.getProfile(userId: 7, sessionUserId: 7);
-    expect(result['success'], isFalse);
-    expect(result['message'], 'Utilizador não encontrado.');
+    expect(result.profile, isNull);
+    expect(result.error, 'Utilizador não encontrado.');
   });
 
   for (final invalid in [
@@ -405,7 +407,7 @@ void main() {
       final service = testProfileService((_) async => jsonResponse(invalid));
       addTearDown(service.dispose);
       final result = await service.getProfile(userId: 7, sessionUserId: 7);
-      expect(result['success'], isFalse);
+      expect(result.profile, isNull);
     });
   }
 
@@ -416,7 +418,7 @@ void main() {
     });
     addTearDown(service.dispose);
     expect(
-      (await service.getProfile(userId: 7, sessionUserId: 7))['message'],
+      (await service.getProfile(userId: 7, sessionUserId: 7)).error,
       contains('ligar ao servidor'),
     );
     final result = await service.updateProfile(

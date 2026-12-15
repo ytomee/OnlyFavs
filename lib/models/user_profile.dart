@@ -36,13 +36,16 @@ class UserProfile {
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final id = json['Id'];
+    final name = json['Name'];
+    final username = json['Username'];
     final defaultPostPrice = json['PostPrice'] ?? json['DefaultPostPrice'];
-    if (json['Id'] is! int ||
-        (json['Id'] as int) <= 0 ||
-        json['Name'] is! String ||
-        (json['Name'] as String).trim().isEmpty ||
-        json['Username'] is! String ||
-        (json['Username'] as String).trim().isEmpty ||
+    if (id is! int ||
+        id <= 0 ||
+        name is! String ||
+        name.trim().isEmpty ||
+        username is! String ||
+        username.trim().isEmpty ||
         (json['Biography'] != null && json['Biography'] is! String) ||
         (json['IsPublic'] != null && json['IsPublic'] is! bool) ||
         (json['IsSubscribed'] != null && json['IsSubscribed'] is! bool) ||
@@ -54,9 +57,9 @@ class UserProfile {
       throw const FormatException('Dados do perfil inválidos.');
     }
     return UserProfile(
-      id: json['Id'] as int,
-      name: json['Name'] as String,
-      username: json['Username'] as String,
+      id: id,
+      name: name,
+      username: username,
       // O OutSystems pode omitir atributos com valores vazios ou por defeito.
       biography: json['Biography'] as String? ?? '',
       isPublic: json['IsPublic'] as bool? ?? false,

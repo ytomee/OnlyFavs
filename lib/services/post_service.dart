@@ -13,29 +13,36 @@ class PostService {
 
   PostService({ApiClient? apiClient}) : _apiClient = apiClient ?? ApiClient();
 
-  Future<Map<String, dynamic>> getForYouPosts({
+  Future<({List<ProfilePost> posts, String? error})> getForYouPosts({
     required int sessionUserId,
   }) async {
     final result = await _apiClient.get(
       '/ForYou/Posts',
       queryParameters: {'SessionUserId': '$sessionUserId'},
     );
-    if (result['success'] != true) return result;
+    if (result['success'] != true) {
+      return (posts: const <ProfilePost>[], error: result['message'] as String);
+    }
 
     final data = result['data'] as Map<String, dynamic>;
     final status = data['APIResponse'];
     if (status is! Map<String, dynamic> || status['Success'] != true) {
-      return _failure(status, 'Não foi possível carregar as publicações.');
+      return (
+        posts: const <ProfilePost>[],
+        error:
+            readApiMessage(status) ??
+            'Não foi possível carregar as publicações.',
+      );
     }
 
     final posts = data['PostList'] ?? const [];
     if (posts is! List) {
-      return _failure(
-        null,
-        'O servidor devolveu uma lista de publicações inválida.',
+      return (
+        posts: const <ProfilePost>[],
+        error: 'O servidor devolveu uma lista de publicações inválida.',
       );
     }
-    return {'success': true, 'posts': ProfilePost.readOutput(posts)};
+    return (posts: ProfilePost.readOutput(posts), error: null);
   }
 
   Future<void> markSeen({
@@ -181,17 +188,10 @@ class PostService {
     return _failure(data, fallbackMessage);
   }
 
-  Map<String, dynamic> _failure(Object? response, String fallbackMessage) {
-    final message = response is Map<String, dynamic>
-        ? response['Message']
-        : null;
-    return {
-      'success': false,
-      'message': message is String && message.trim().isNotEmpty
-          ? message.trim()
-          : fallbackMessage,
-    };
-  }
+  Map<String, dynamic> _failure(Object? response, String fallbackMessage) => {
+    'success': false,
+    'message': readApiMessage(response) ?? fallbackMessage,
+  };
 
   void dispose() => _apiClient.dispose();
 }

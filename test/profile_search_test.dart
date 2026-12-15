@@ -5,10 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
-import 'package:onlyfavs/main.dart';
 import 'package:onlyfavs/screens/profile_screen.dart';
 import 'package:onlyfavs/services/auth_service.dart';
 
+import 'app_test_support.dart';
 import 'auth_test_support.dart';
 import 'profile_test_support.dart';
 
@@ -75,15 +75,7 @@ void main() {
         _ => throw StateError('Pesquisa inesperada: $query'),
       };
     });
-    addTearDown(() async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      auth.dispose();
-      profiles.dispose();
-    });
-    await tester.pumpWidget(
-      OnlyFavsApp(authService: auth, profileService: profiles),
-    );
-    await tester.pumpAndSettle();
+    await mountTestApp(tester, auth: auth, profiles: profiles);
     expect(queries, isEmpty);
 
     final navbar = find.byType(BottomNavigationBar);

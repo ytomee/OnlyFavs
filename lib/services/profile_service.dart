@@ -6,6 +6,12 @@ import '../models/search_user.dart';
 import '../models/user_profile.dart';
 import 'api_client.dart';
 
+typedef ProfileResult = ({
+  UserProfile? profile,
+  List<ProfilePost> posts,
+  String? error,
+});
+
 class ProfileService {
   final ApiClient _apiClient;
 
@@ -37,7 +43,7 @@ class ProfileService {
     }
   }
 
-  Future<Map<String, dynamic>> getProfile({
+  Future<ProfileResult> getProfile({
     required int userId,
     required int sessionUserId,
   }) async {
@@ -45,10 +51,42 @@ class ProfileService {
       '/Profile/Get',
       queryParameters: {'Id': '$userId', 'SessionUserId': '$sessionUserId'},
     );
-    return _readProfile(result, userId);
+    if (result['success'] != true) {
+      return _profileError(result['message'] as String);
+    }
+
+    final data = result['data'] as Map<String, dynamic>;
+    final status = data['APIResponse'];
+    final message = readApiMessage(status) ?? readApiMessage(data);
+    if (data['Success'] == false ||
+        (status is Map<String, dynamic> && status['Success'] == false)) {
+      return _profileError(message ?? 'Não foi possível concluir o pedido.');
+    }
+
+    try {
+      final profileInfo = data['ProfileInfo'];
+      if (profileInfo is! Map<String, dynamic>) throw const FormatException();
+      final profile = UserProfile.fromJson(profileInfo);
+      if (profile.id != userId) throw const FormatException();
+      return (
+        profile: profile,
+        posts: ProfilePost.readOutput(
+          data['PostOutput'],
+          defaultPostPrice: profile.defaultPostPrice,
+        ),
+        error: null,
+      );
+    } on FormatException {
+      return _profileError(
+        message ?? 'O servidor devolveu dados de perfil inválidos.',
+      );
+    }
   }
 
-  Future<Map<String, dynamic>> searchProfiles({
+  ProfileResult _profileError(String message) =>
+      (profile: null, posts: const [], error: message);
+
+  Future<({List<SearchUser> users, String? error})> searchProfiles({
     required int sessionUserId,
     required String query,
   }) async {
@@ -56,17 +94,18 @@ class ProfileService {
       '/Search/GetUsers',
       queryParameters: {'SessionUserId': '$sessionUserId', 'Query': query},
     );
-    if (result['success'] != true) return result;
+    if (result['success'] != true) {
+      return (users: const <SearchUser>[], error: result['message'] as String);
+    }
     final data = result['data'] as Map<String, dynamic>;
     final status = data['APIResponse'];
     if (status is! Map<String, dynamic> || status['Success'] != true) {
-      final message = _readMessage(status);
-      return {
-        'success': false,
-        'message': message.isNotEmpty
-            ? message
-            : 'Não foi possível carregar os utilizadores.',
-      };
+      return (
+        users: const <SearchUser>[],
+        error:
+            readApiMessage(status) ??
+            'Não foi possível carregar os utilizadores.',
+      );
     }
     try {
       final entries = data['UsersList'] ?? const [];
@@ -82,12 +121,12 @@ class ProfileService {
         }
         if (users.length == 15) break;
       }
-      return {'success': true, 'users': users};
+      return (users: users, error: null);
     } on FormatException {
-      return {
-        'success': false,
-        'message': 'O servidor devolveu uma lista de utilizadores inválida.',
-      };
+      return (
+        users: const <SearchUser>[],
+        error: 'O servidor devolveu uma lista de utilizadores inválida.',
+      );
     }
   }
 
@@ -145,64 +184,15 @@ class ProfileService {
     );
     if (result['success'] != true) return result;
     final data = result['data'];
-    final message = _readMessage(data);
     if (data is! Map<String, dynamic> || data['Success'] != true) {
       return {
         'success': false,
-        'message': message.isNotEmpty
-            ? message
-            : 'Não foi possível guardar as alterações.',
+        'message':
+            readApiMessage(data) ?? 'Não foi possível guardar as alterações.',
       };
     }
     return {'success': true};
   }
-
-  Map<String, dynamic> _readProfile(Map<String, dynamic> result, int userId) {
-    if (result['success'] != true) return result;
-    final data = result['data'];
-    final status = data is Map<String, dynamic> ? data['APIResponse'] : null;
-    final statusMessage = _readMessage(status);
-    final message = statusMessage.isEmpty ? _readMessage(data) : statusMessage;
-    if ((data is Map<String, dynamic> && data['Success'] == false) ||
-        (status is Map<String, dynamic> && status['Success'] == false)) {
-      return {
-        'success': false,
-        'message': message.isNotEmpty
-            ? message
-            : 'Não foi possível concluir o pedido.',
-      };
-    }
-    try {
-      if (data is! Map<String, dynamic> ||
-          data['ProfileInfo'] is! Map<String, dynamic>) {
-        throw const FormatException();
-      }
-      final profile = UserProfile.fromJson(
-        data['ProfileInfo'] as Map<String, dynamic>,
-      );
-      if (profile.id != userId) throw const FormatException();
-      return {
-        'success': true,
-        'profile': profile,
-        'posts': ProfilePost.readOutput(
-          data['PostOutput'],
-          defaultPostPrice: profile.defaultPostPrice,
-        ),
-      };
-    } on FormatException {
-      return {
-        'success': false,
-        'message': message.isNotEmpty
-            ? message
-            : 'O servidor devolveu dados de perfil inválidos.',
-      };
-    }
-  }
-
-  String _readMessage(dynamic data) =>
-      data is Map<String, dynamic> && data['Message'] is String
-      ? (data['Message'] as String).trim()
-      : '';
 
   void dispose() => _apiClient.dispose();
 }

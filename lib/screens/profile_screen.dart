@@ -7,6 +7,7 @@ import '../services/post_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/access_settings_dialog.dart';
+import '../widgets/app_nav_bar.dart';
 import '../widgets/primary_button.dart';
 import '../widgets/profile_avatar.dart';
 import '../widgets/profile_banner.dart';
@@ -14,7 +15,7 @@ import '../widgets/profile_post_card.dart';
 import '../widgets/reserved_post_content.dart';
 import 'edit_profile_screen.dart';
 import 'post_comments_screen.dart';
-import 'post_list_likes.dart';
+import 'post_list_state.dart';
 import 'purchase_screen.dart';
 import 'share_profile_screen.dart';
 
@@ -23,7 +24,7 @@ class ProfileScreen extends StatefulWidget {
   final int sessionUserId;
   final ProfileService profileService;
   final PostService postService;
-  final ValueChanged<int> onTabSelected;
+  final ValueChanged<AppTab> onTabSelected;
   final int refreshCount;
   final bool isActive;
 
@@ -43,10 +44,9 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen>
-    with PostListLikes<ProfileScreen> {
+    with PostListState<ProfileScreen> {
   UserProfile? _profile;
   String? _error;
-  int _loadRequest = 0;
 
   @override
   int get sessionUserId => widget.sessionUserId;
@@ -77,28 +77,27 @@ class _ProfileScreenState extends State<ProfileScreen>
     }
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfile() {
     setState(() {
       isLoadingPosts = true;
       _error = null;
     });
-    final request = ++_loadRequest;
-    await waitForPendingLikes();
-    if (!mounted || request != _loadRequest) return;
-    final result = await widget.profileService.getProfile(
-      userId: widget.userId,
-      sessionUserId: widget.sessionUserId,
+    return loadLatestPosts(
+      () => widget.profileService.getProfile(
+        userId: widget.userId,
+        sessionUserId: widget.sessionUserId,
+      ),
+      (result) {
+        setState(() {
+          isLoadingPosts = false;
+          _error = result.error;
+          if (result.profile case final profile?) {
+            _profile = profile;
+            posts = result.posts;
+          }
+        });
+      },
     );
-    if (!mounted || request != _loadRequest) return;
-    setState(() {
-      isLoadingPosts = false;
-      if (result['success'] == true) {
-        _profile = result['profile'] as UserProfile;
-        posts = result['posts'] as List<ProfilePost>;
-      } else {
-        _error = result['message'] as String;
-      }
-    });
   }
 
   Future<void> _editProfile() async {

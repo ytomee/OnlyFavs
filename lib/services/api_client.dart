@@ -6,6 +6,14 @@ import 'package:http/http.dart' as http;
 
 typedef _WriteRequest = ({String method, Uri url, String? body});
 
+String? readApiMessage(Object? response) {
+  if (response is! Map<String, dynamic>) return null;
+  final message = response['Message'];
+  if (message is! String) return null;
+  final text = message.trim();
+  return text.isEmpty ? null : text;
+}
+
 class ApiClient {
   static const siteUrl =
       'https://personal-ctmif2sq.outsystemscloud.com/OnlyFavs';
@@ -111,19 +119,13 @@ class ApiClient {
         return {'success': true, 'data': data};
       }
 
-      final apiResponse = data['APIResponse'];
-      final nestedMessage = apiResponse is Map<String, dynamic>
-          ? apiResponse['Message']
-          : null;
-      final message = nestedMessage is String && nestedMessage.trim().isNotEmpty
-          ? nestedMessage
-          : data['Message'];
       return {
         'success': false,
         'statusCode': response.statusCode,
-        'message': message is String && message.trim().isNotEmpty
-            ? message.trim()
-            : 'Não foi possível concluir o pedido (HTTP ${response.statusCode}).',
+        'message':
+            readApiMessage(data['APIResponse']) ??
+            readApiMessage(data) ??
+            'Não foi possível concluir o pedido (HTTP ${response.statusCode}).',
       };
     } on FormatException {
       return {

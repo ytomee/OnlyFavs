@@ -30,12 +30,11 @@ class PurchaseService {
     final data = result['data'] as Map<String, dynamic>;
     final status = data['APIResponse'];
     if (status is! Map<String, dynamic> || status['Success'] != true) {
-      final message = status is Map<String, dynamic> ? status['Message'] : null;
       return (
         accesses: const <PurchaseAccess>[],
-        error: message is String && message.trim().isNotEmpty
-            ? message.trim()
-            : 'Não foi possível carregar os teus acessos.',
+        error:
+            readApiMessage(status) ??
+            'Não foi possível carregar os teus acessos.',
       );
     }
     final rows = data['AccessList'] ?? const [];
@@ -91,12 +90,10 @@ class PurchaseService {
         : data;
     if (status['Success'] == true) return {'success': true};
 
-    final message = status['Message'];
     return {
       'success': false,
-      'message': message is String && message.trim().isNotEmpty
-          ? message.trim()
-          : 'Não foi possível confirmar o pagamento.',
+      'message':
+          readApiMessage(status) ?? 'Não foi possível confirmar o pagamento.',
     };
   }
 
